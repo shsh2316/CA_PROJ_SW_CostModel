@@ -1,13 +1,15 @@
 /* ==================================================================
-   Builds the 3-slide PowerPoint for the costing team: the three ways Central Automation shows what a project
-   built in-house would have cost from outside.
+   Builds the 5-slide PowerPoint for the costing team: the three ways Central Automation shows what a project
+   built in-house would have cost from outside, and how the estimator's benchmark was built and cross-checked.
      1 The challenge and the three ways   2 Ways 1 and 2: savings backed by a quotation   3 Way 3: the Project Cost Estimator
+     4 How the benchmark was built (the industry's cost build-up)   5 Role by role: our rates against the market
 
    Usage (Node 18+; needs pptxgenjs:  npm install pptxgenjs):
      node build_cost_methods_deck.js <CA_Projects_..._data.json> <output.pptx> ["December 2026"]
 
-   The only figures on the slides are the portfolio totals of the project list costed with the estimator (from the data JSON written by
-   derive_ca_projects_deck.js); Ways 1 and 2 show formulas and a blank worked layout, no invented example numbers.
+   Slide 3's portfolio totals come from the data JSON written by derive_ca_projects_deck.js. Slides 4 and 5 carry the public reference figures
+   gathered in December 2026 (docs/Benchmark_Costing_Comparison_Dec2026.pdf; salary platforms Glassdoor, AmbitionBox, PayScale, Levels.fyi):
+   update them in this file when they are checked again. Ways 1 and 2 show formulas and a blank worked layout, no invented example numbers.
    Each slide carries speaker notes.
    ================================================================== */
 'use strict';
@@ -38,7 +40,7 @@ function frame(s, n, title, sub) {
   if (sub) s.addText(sub, { x: 0.55, y: 1.33, w: 12.2, h: 0.4, fontFace: FONT, fontSize: 14, color: C.mut, margin: 0 });
   s.addShape(pres.ShapeType.line, { x: 0.55, y: 7.02, w: 12.23, h: 0, line: { color: C.line, width: 0.75 } });
   s.addText('Central Automation  ·  How we show the cost of in-house development  ·  ' + WHEN, { x: 0.55, y: 7.06, w: 10, h: 0.3, fontFace: FONT, fontSize: 9, color: C.mut, margin: 0 });
-  s.addText(n + ' / 3', { x: 11.78, y: 7.06, w: 1, h: 0.3, fontFace: FONT, fontSize: 9, color: C.mut, align: 'right', margin: 0 });
+  s.addText(n + ' / 5', { x: 11.78, y: 7.06, w: 1, h: 0.3, fontFace: FONT, fontSize: 9, color: C.mut, align: 'right', margin: 0 });
 }
 function badge(s, x, y, d, num, color) {
   s.addShape(pres.ShapeType.ellipse, { x, y, w: d, h: d, fill: { color }, line: { color: C.white, width: 2 } });
@@ -182,7 +184,7 @@ const bullets = (items, opt) => items.map((t, i) => ({ text: t, options: Object.
     'Rates kept in one place (Masters); every change is recorded',
     'Each estimate verified by an admin; its history is kept',
     'Estimates can be recalculated when the rates change',
-    'Benchmark checked against public prices (Dec 2026): day rates and Microsoft licences are below market, so the saving shown is conservative; cloud and GPU prices are above and are being lowered',
+    'Benchmark checked against public prices (Dec 2026): day rates and Microsoft licences are below market, so the saving shown is conservative; cloud and GPU prices are above and should be lowered (slides 4 and 5)',
   ], { fontSize: 12, color: C.ink }), { x: 0.75, y: cy + 0.5, w: 6.6, h: ch - 0.58, fontFace: FONT, valign: 'top', margin: 0 });
   // result
   card(s, 7.72, cy, 5.06, ch, C.greenSoft, C.greenSoft);
@@ -202,9 +204,85 @@ const bullets = (items, opt) => items.map((t, i) => ({ text: t, options: Object.
     'It takes the scope (screens, reports, integrations), the team and effort, the hardware or cloud, licences and years of support, and costs the same work twice: once at Central Automation’s in-house rates, and once at the rates a software company would charge.',
     'It gives the one-time and yearly cost, the cost over the years of ownership and the saving, and produces a quotation PDF; every estimate goes into a register with a report and a dashboard.',
     'Controls: the rates are kept in one place and every change is recorded; each estimate is verified by an admin with its history kept; and when rates change, estimates can be recalculated.',
-    'We checked the benchmark rates against public prices in December 2026. Day rates and Microsoft licences are below market, so the savings we show are on the conservative side; cloud and GPU prices were above market and are being corrected.',
+    'We checked the benchmark rates against public prices in December 2026. Day rates and Microsoft licences are below market, so the savings we show are on the conservative side; cloud and GPU prices were above market and should be lowered. The next two slides show how the benchmark was built and checked.',
     'Across ' + T.n + ' projects, the estimator gives ' + fCr(T.tco) + ' in-house against ' + fCr(T.tcoB) + ' from a software company: ' + fCr(avoided) + ' avoided, ' + pctLower + '% lower.',
     'In short: we use a vendor quotation when we have one, a reference quotation when we have a similar one, and the estimator otherwise.',
+  ].join('\n\n'));
+}
+
+/* ---------- slide 4: how the benchmark was built (the industry's cost build-up) ---------- */
+{
+  const s = pres.addSlide();
+  frame(s, 4, 'How the benchmark was built', 'Priced the way IT services firms build a price, each step cross-checked against published figures');
+  const head = (t) => ({ text: t, options: { bold: true, color: C.white, fill: { color: C.navy }, fontSize: 11.5 } });
+  const step = (n, t, color) => ({ text: n + '  ' + t, options: { bold: true, color: color || C.navy } });
+  const ref = (t) => ({ text: t, options: { color: C.mut, fontSize: 10.5 } });
+  const rows = [
+    [head('Step in the price'), head('How the industry prices it'), head('Estimator benchmark'), head('Published reference (checked Dec 2026)')],
+    [step('1', 'Effort'), 'Person-days by role, from the scope (screens, reports, integrations) and its complexity', 'Same scope and effort as the in-house estimate', ref('Standard effort-based estimating used for fixed-price bids')],
+    [step('2', 'Rate card by role level'), 'Day or hourly rate per level: junior, mid, senior, lead, architect', 'Junior ₹6,000 → Architect ₹32,000 a day', ref('Indian agency rate cards $15–100 an hour by seniority (Wisemonk); salaries at TCS, Infosys, Accenture, KPMG (next slide)')],
+    [step('3', 'Contingency and overheads'), 'Allowance for risk, plus management and facilities', '15% + 15% of labour', ref('No single standard; set by each firm per project')],
+    [step('4', 'Margin'), 'Profit on top of cost', '20% mark-up on cost', ref('Infosys FY25 operating margin 21.1%; TCS 24.3%')],
+    [step('5', 'Licences'), 'Publisher list prices, per core or per processor', 'SQL Server, Windows Server, Oracle per core / server', ref('Microsoft: SQL Server Standard $3,945 per 2 cores; Windows Server $1,176 per 16 cores. Oracle SE2 $17,500 per processor')],
+    [step('6', 'Hardware and cloud'), 'Server and cloud prices per core, GB and month', 'Per core, per GB, per vCPU-month', ref('AWS Mumbai on-demand rates; Indian GPU and server prices')],
+    [step('7', 'Support (AMC)'), 'Yearly percentage of the price', '20% a year', ref('“20% or more” of licence fees (US GSA); Oracle support 22%')],
+    [step('8', 'GST'), 'Added on the invoice', '18%, shown separately', ref('Government rate')],
+  ];
+  s.addTable(rows, { x: 0.55, y: 1.9, w: 12.23, colW: [2.55, 3.35, 2.65, 3.68], fontFace: FONT, fontSize: 11.5, color: C.ink, valign: 'middle',
+    border: { type: 'solid', pt: 0.75, color: C.line }, fill: { color: C.white }, margin: [3, 6, 3, 6], rowH: [0.36, 0.5, 0.56, 0.42, 0.42, 0.56, 0.42, 0.42, 0.36] });
+  s.addShape(pres.ShapeType.roundRect, { x: 0.55, y: 6.32, w: 12.23, h: 0.58, fill: { color: C.navy }, line: { color: C.navy }, rectRadius: 0.06 });
+  s.addText([
+    { text: 'Result:  ', options: { bold: true } },
+    { text: 'the benchmark is a software company’s price for the same work, built step by step. Labour, Microsoft licences and margin are at or below the published figures, so the saving shown is conservative.' },
+  ], { x: 0.75, y: 6.32, w: 11.9, h: 0.58, fontFace: FONT, fontSize: 12.5, color: C.white, valign: 'middle', margin: 0 });
+  s.addNotes([
+    'When I built the estimator, I looked at how outside firms price this kind of work: consulting firms such as KPMG, IT services firms such as TCS and Infosys, and software publishers such as Microsoft and Oracle.',
+    'They all build a price the same way. First the effort: person-days by role, worked out from the scope. Then a rate card: a day rate for each level, from junior developer to architect. On top come contingency and overheads, and then their margin.',
+    'Licences are priced at the publisher’s list prices, per core or per processor, hardware and cloud per core and per month, then yearly support as a percentage, and GST on the invoice.',
+    'The estimator’s benchmark follows exactly these steps, so it gives the price a software company would quote for the same scope.',
+    'Each step was checked against published figures in December 2026. For example, Infosys’s operating margin is 21% and ours is a 20% mark-up; Microsoft’s list price for SQL Server Standard is about ₹1.9 lakh a core and our benchmark uses about half of that. So on the big items we are at or below the market, and the saving we show is conservative.',
+    'The full comparison, with links and screenshots of each source, is in the report “Benchmark costing: comparison with public prices”.',
+  ].join('\n\n'));
+}
+
+/* ---------- slide 5: role by role, our rates against the market ---------- */
+{
+  const s = pres.addSlide();
+  frame(s, 5, 'Role by role: our rates against the market', 'Day rates. Market salaries at TCS, Infosys, Accenture and KPMG, and Indian agency rate cards');
+  const h = (t) => ({ text: t, options: { bold: true, color: C.white, fill: { color: C.navy }, fontSize: 11, align: 'center' } });
+  const hl = (t) => ({ text: t, options: { bold: true, color: C.white, fill: { color: C.navy }, fontSize: 11 } });
+  const ours = (t) => ({ text: t, options: { bold: true, align: 'center', color: C.teal } });
+  const bench = (t) => ({ text: t, options: { bold: true, align: 'center', color: C.navy } });
+  const c = (t) => ({ text: t, options: { align: 'center' } });
+  const role = (t, lvl) => [{ text: t, options: { bold: true, breakLine: true } }, { text: lvl, options: { fontSize: 9.5, color: C.mut } }];
+  const rows = [
+    [hl('Role (estimator level)'), h('Our in-house\n₹ a day'), h('Our benchmark\n₹ a day'), h('Market salary, ₹ lakh a year\n(≈ ₹ a day)'), h('Agency rate card\n₹ a day'), hl('Salary sources')],
+    [{ text: role('Software testing', 'Junior') }, ours('3,500'), bench('6,000'), c('4.1 – 6.3  (≈ 1,700 – 2,600)'), c('9,200 – 23,000'), { text: 'Accenture, Infosys, market median 4.8 (Glassdoor)', options: { fontSize: 10, color: C.mut } }],
+    [{ text: role('Web developer', 'Mid') }, ours('6,000'), bench('10,000'), c('4.9 – 5.5  (≈ 2,000 – 2,300)'), c('11,500 – 30,700'), { text: 'TCS, Infosys, Accenture (AmbitionBox, PayScale)', options: { fontSize: 10, color: C.mut } }],
+    [{ text: role('Full stack developer', 'Mid – Senior') }, ours('6,000 – 9,500'), bench('10,000 – 16,000'), c('4.6 – 13.8  (≈ 1,900 – 5,800)'), c('19,200 – 38,400'), { text: 'TCS, Infosys, Accenture; KPMG 13.8 (Glassdoor, PayScale, Levels.fyi)', options: { fontSize: 10, color: C.mut } }],
+    [{ text: role('Senior database administrator', 'Senior') }, ours('9,500'), bench('16,000'), c('11.9 – 18  (≈ 5,000 – 7,500)'), c('30,700 – 53,800'), { text: 'Market 11.9; Accenture 18 (Glassdoor)', options: { fontSize: 10, color: C.mut } }],
+    [{ text: role('Software consultant', 'Senior') }, ours('9,500'), bench('16,000'), c('10 – 20  (≈ 4,200 – 8,300)'), c('30,700 – 53,800'), { text: 'KPMG, Accenture (Glassdoor)', options: { fontSize: 10, color: C.mut } }],
+    [{ text: role('Project lead', 'Lead') }, ours('13,000'), bench('22,000'), c('16.6 – 22.3  (≈ 6,900 – 9,300)'), c('38,400 – 76,800'), { text: 'TCS, Infosys, Accenture (AmbitionBox, Glassdoor)', options: { fontSize: 10, color: C.mut } }],
+    [{ text: role('Architect', 'Architect') }, ours('18,000'), bench('32,000'), c('19 – 24.3  (≈ 7,900 – 10,100)'), c('38,400 – 76,800'), { text: 'Infosys, Accenture (Glassdoor)', options: { fontSize: 10, color: C.mut } }],
+  ];
+  s.addTable(rows, { x: 0.55, y: 1.85, w: 12.23, colW: [2.45, 1.45, 1.6, 2.6, 1.75, 2.38], fontFace: FONT, fontSize: 11.5, color: C.ink, valign: 'middle',
+    border: { type: 'solid', pt: 0.75, color: C.line }, fill: { color: C.white }, margin: [3, 6, 3, 6], rowH: [0.55, 0.47, 0.47, 0.47, 0.47, 0.47, 0.47, 0.47] });
+  // how to read it
+  const ky = 5.83;
+  const keyBox = (x, w, color, soft, title, text) => {
+    s.addShape(pres.ShapeType.roundRect, { x, y: ky, w, h: 0.62, fill: { color: soft }, line: { color: soft }, rectRadius: 0.06 });
+    s.addText([{ text: title + '  ', options: { bold: true, color } }, { text, options: { color: C.ink } }], { x: x + 0.15, y: ky, w: w - 0.3, h: 0.62, fontFace: FONT, fontSize: 11, valign: 'middle', margin: 0 });
+  };
+  keyBox(0.55, 6.05, C.teal, C.tealSoft, 'In-house ≈ 1.5–3 × salary.', 'Our rate covers the person plus overheads, facilities and non-billable time.');
+  keyBox(6.73, 6.05, C.navy, C.navySoft, 'Benchmark below every agency rate card.', 'What a software company would charge: the saving shown is conservative.');
+  s.addText('Salary a day = salary ÷ 240 working days. Agency rates (Wisemonk, Sep 2026) in $ an hour × ₹96 × 8 hours. Salaries are self-reported averages and ranges from Glassdoor, AmbitionBox, PayScale and Levels.fyi, viewed Dec 2026.',
+    { x: 0.55, y: 6.5, w: 12.23, h: 0.45, fontFace: FONT, fontSize: 9, color: C.mut, valign: 'middle', margin: 0 });
+  s.addNotes([
+    'This is the rate card, role by role, against the market.',
+    'For each role I compared three things: what these people are paid at TCS, Infosys, Accenture and KPMG, from salary platforms such as Glassdoor and AmbitionBox; our in-house day rate; and what Indian software agencies charge per day on their rate cards.',
+    'Our in-house rate is about one and a half to three times the salary, because it covers the person plus overheads, facilities and non-billable time. For example, an architect earns about ₹19 to 24 lakh a year, about ₹8,000 to ₹10,000 a day, and our in-house rate is ₹18,000.',
+    'Our benchmark, what a software company would charge, sits above our cost but below every agency rate card: an architect at ₹32,000 a day against ₹38,000 to ₹77,000 on agency rate cards.',
+    'So when the estimator shows a saving, it is the gap between our cost and a deliberately low outside price. The real saving is, if anything, larger.',
   ].join('\n\n'));
 }
 
