@@ -17,18 +17,13 @@
     <h1>Central Automation: dashboard</h1>
     <div class="seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="true">White</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></div>
   </header>
-  <nav class="pnav" aria-label="Pages">
-    <a href="project_registry.aspx">Estimator</a>
-    <a href="project_upload.aspx">Excel upload</a>
-    <a href="project_report.aspx">Report</a>
-    <a href="project_dashboard.aspx" aria-current="page">Dashboard</a>
-    <a href="<%= ResolveUrl("~/Default.aspx") %>?logout=1">Sign out</a>
-  </nav>
+  <%= PageAccess.Nav(Context, "dashboard") %>
 
   <p id="dMsg" class="msg" role="status" hidden></p>
 
   <section id="dApp" hidden>
-    <%-- filters: period, review state, projects (multi-select). The choice is kept in the address (a shareable link) and in this browser. --%>
+    <%-- filters: period, financial year, department, project type, status, review state, projects (multi-select).
+         The choice is kept in the address (a shareable link) and in this browser. --%>
     <div class="dfilter" role="group" aria-label="Choose projects">
       <div class="dfrow">
         <label class="f"><span class="fl">From</span><input type="date" id="dFrom"></label>
@@ -49,7 +44,7 @@
       </div>
       <div class="dfrow">
         <label class="chk"><input type="checkbox" id="dUndated" checked> <span id="dUndatedLbl">Include projects without dates</span></label>
-        <label class="chk"><input type="checkbox" id="dVer"> Verified only</label>
+        <div class="dfacets" id="dFacets" role="group" aria-label="Filters"></div>
       </div>
       <div class="dchips" id="dChips"></div>
     </div>
@@ -69,6 +64,8 @@
       <button type="button" class="btn sm" id="dPhotos" aria-expanded="false" aria-controls="phPanel" title="Choose, shuffle or upload the photos of the visual slides">Photos</button>
       <button type="button" class="btn sm" id="dPng">Download PNG</button>
       <button type="button" class="btn sm" id="dPngAll" title="Every slide, and every page of the project list">All slides as PNG</button>
+      <button type="button" class="btn sm" id="dPdfAll" title="Every slide as one 16:9 PDF">All slides as PDF</button>
+      <button type="button" class="btn sm" id="dOnePage" title="One A4 page for management: key figures, money by year, capacity, top projects">One-page summary</button>
       <button type="button" class="btn sm" id="dPresent">Present</button>
       <button type="button" class="btn sm" id="dPrint">Print</button>
     </div>
@@ -105,8 +102,36 @@
       <div class="phgrid" id="phLib"></div>
     </div>
     <nav class="dstrip" id="dStrip" aria-label="Slides"></nav>
-    <div class="deck" id="dDeck"></div>
+    <%-- the stage is what goes full screen when presenting: the deck, the presenting bar and the drill-down drawer --%>
+    <div class="dstage" id="dStage">
+      <div class="deck" id="dDeck"></div>
+      <div class="dpres" id="dPresBar" role="toolbar" aria-label="Presenting">
+        <button type="button" class="btn sm" id="dpPrev" aria-label="Previous slide">&#8249;</button>
+        <span id="dpPos" class="dppos"></span>
+        <span id="dpDots" class="dpdots"></span>
+        <label class="dpauto">Next slide every <select id="dpAuto"><option value="0">off</option><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option></select></label>
+        <button type="button" class="btn sm" id="dpPause">Pause</button>
+        <button type="button" class="btn sm" id="dpNext" aria-label="Next slide">&#8250;</button>
+        <button type="button" class="btn sm" id="dpExit">Exit</button>
+      </div>
+      <%-- drill-down: the projects behind a bar, column or listed project --%>
+      <aside class="ddrawer" id="dDrawer" hidden aria-labelledby="ddTitle">
+        <div class="ddhead"><h3 id="ddTitle"></h3>
+          <button type="button" class="btn sm" id="ddOnly" title="Show only these projects on every slide">Show only these</button>
+          <button type="button" class="btn sm" id="ddClose" aria-label="Close">×</button></div>
+        <p class="note" id="ddSum"></p>
+        <div class="ddbody" id="ddBody"></div>
+      </aside>
+    </div>
     <p id="pdfMsg" class="msg" role="status" hidden></p>
+    <%-- one-page summary for management: an A4 page drawn from the chosen projects, to print or save as PDF --%>
+    <div class="donebox" id="dOneBox" hidden role="dialog" aria-modal="true" aria-label="One-page summary">
+      <div class="donebar"><b>One-page summary</b><span class="dctl-gap"></span>
+        <button type="button" class="btn sm" id="doPrint">Print</button>
+        <button type="button" class="btn sm" id="doPdf">Download PDF</button>
+        <button type="button" class="btn sm" id="doClose">Close</button></div>
+      <div class="onepage" id="dOne"></div>
+    </div>
   </section>
 </div>
 

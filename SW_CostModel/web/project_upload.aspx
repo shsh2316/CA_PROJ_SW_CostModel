@@ -15,13 +15,7 @@
     <h1>Central Automation: Excel upload</h1>
     <div class="seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="true">White</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></div>
   </header>
-  <nav class="pnav" aria-label="Pages">
-    <a href="project_registry.aspx">Estimator</a>
-    <a href="project_upload.aspx" aria-current="page">Excel upload</a>
-    <a href="project_report.aspx">Report</a>
-    <% if (LoginModule.IsDashboardAdmin(Context)) { %><a href="project_dashboard.aspx">Dashboard</a><% } %>
-    <a href="<%= ResolveUrl("~/Default.aspx") %>?logout=1">Sign out</a>
-  </nav>
+  <%= PageAccess.Nav(Context, "upload") %>
 
   <section class="upload">
     <h2 class="pt" style="margin:0 0 4px;font-size:24px;font-weight:600">Upload projects from Excel</h2>

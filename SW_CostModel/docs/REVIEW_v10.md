@@ -43,7 +43,9 @@ About 4,400 lines of C# and JavaScript, 7 SQL scripts, documentation in `docs/`.
 3. **Compression switched on** in `Web.config` (`urlCompression`, static and dynamic): pages, scripts and API JSON travel 5 to 10 times smaller.
    Dynamic compression needs the IIS role feature "Dynamic Content Compression" (Server Manager > Web Server > Performance); without it the setting does nothing.
 
-4. **Dashboard** (`project_dashboard.aspx`, "Dashboard" in the menu): the register as a deck of slides (Summary, Money, Effort / FTE, Value, project list)
+4. **Dashboard** (`project_dashboard.aspx`, "Dashboard" in the menu, admins only): the register as a deck of slides (Summary, Money, Effort / FTE, Value, Trends,
+   Capacity and pipeline, project list) with filters (year, department, type, status, review), drill-down from any chart, presenting with auto-advance,
+   all slides as PDF and a one-page A4 summary,
    for a chosen date range and / or a multi-select of projects, kept in the link. It loads the register without the saved estimates (`projects&lite=1`),
    draws its charts as inline SVG (no new library), presents full screen and prints one slide per landscape page.
    To make the date filter possible the register gained **StartDate / EndDate** (Registration Basics, Excel template, CSV import, report detail and CSV),

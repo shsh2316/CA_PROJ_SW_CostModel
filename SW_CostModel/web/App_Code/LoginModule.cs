@@ -11,8 +11,8 @@ using System.Web.Security;
 /// Default.aspx is the login page: each person signs in with their company user ID and password, checked by the LDAP web
 /// service (LdapClient). A correct sign-in sets a signed and encrypted cookie (machine key) holding the user ID and an expiry
 /// time; this module reads it on each request. Without it, pages redirect to the login page and the API answers 401 with JSON.
-/// Admins are the users marked IsAdmin in dbo.SwAppUser, plus appSettings AdminUsers (see CurrentUser). The Dashboard opens for
-/// the user IDs in appSettings DashboardAdminUsers. Use HTTPS so the password and cookie are not readable on the network.
+/// Admins are the users marked IsAdmin in dbo.SwAppUser, plus appSettings AdminUsers (see CurrentUser); only admins see the
+/// admin pages (PageAccess). Use HTTPS so the password and cookie are not readable on the network.
 /// </summary>
 public sealed class LoginModule : IHttpModule
 {
@@ -21,7 +21,6 @@ public sealed class LoginModule : IHttpModule
     const string Purpose = "CA_LOGIN v2";
     const string TicketVersion = "v4";   // v4 = LDAP sign-in; cookies from the earlier shared-password sign-in (v2, v3) are no longer accepted
     public const string LoginPath = "~/Default.aspx";
-    public const string DashboardRole = "dashboard";
 
     public void Init(HttpApplication app)
     {
@@ -58,7 +57,7 @@ public sealed class LoginModule : IHttpModule
         string user = ReadCookie(ctx.Request);
         if (user != null)
         {
-            ctx.User = new GenericPrincipal(new GenericIdentity(user, AuthType), IsDashboardAdminName(user) ? new[] { DashboardRole } : new string[0]);
+            ctx.User = new GenericPrincipal(new GenericIdentity(user, AuthType), new string[0]);
             return;
         }
         string path = ctx.Request.AppRelativeCurrentExecutionFilePath ?? "~/";
@@ -125,16 +124,6 @@ public sealed class LoginModule : IHttpModule
 
     /// <summary>appSettings AdminUsers: user IDs that are always admins (the first admin; more are marked in dbo.SwAppUser).</summary>
     public static bool IsConfiguredAdmin(string userId) { return Listed("AdminUsers", userId); }
-
-    /// <summary>appSettings DashboardAdminUsers: user IDs that may open the Dashboard.</summary>
-    public static bool IsDashboardAdminName(string userId) { return Listed("DashboardAdminUsers", userId); }
-
-    /// <summary>True when this request is signed in as one of the dashboard administrators.</summary>
-    public static bool IsDashboardAdmin(HttpContext ctx)
-    {
-        return ctx != null && ctx.User != null && ctx.User.Identity != null && ctx.User.Identity.IsAuthenticated &&
-            ctx.User.Identity.AuthenticationType == AuthType && ctx.User.IsInRole(DashboardRole);
-    }
 
     /// <summary>A user ID as stored: trimmed, lower case, only letters, digits and . _ - @ (at most 100); null when nothing is left.</summary>
     public static string CleanLogin(string userId)

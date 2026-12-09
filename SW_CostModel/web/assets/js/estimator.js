@@ -894,12 +894,20 @@ if(!LIB)document.addEventListener('change',function(e){
 });
 
 /* ================= pages ================= */
-var PAGE='reg',ADMIN_PAGES=['master','print'];
-/* Shows the pages this person may use. Admins see everything; others see Registration and their own entries. */
+var PAGE='reg',ADMIN_PAGES=['master','print','appr'];
+/* Shows the pages this person may use. Admins see everything; others see Registration (with their own entries on it) and the Report. */
 function paintNav(){
   var adm=isAdmin();
   $$('.pnav button').forEach(function(b){b.hidden=ADMIN_PAGES.indexOf(b.dataset.page)>=0&&!adm;});
-  var ap=$('.pnav button[data-page="appr"]');if(ap)ap.textContent=adm?'Approval':'My entries';
+  placeMine();
+}
+/* A normal user's own entries sit at the top of Registration: the entry list and its detail move there from the Approval page. */
+function placeMine(){
+  var host=$('#mineHost'),box=$('#apbox'),det=$('#apdetail'),appr=$('#p-appr');if(!host||!box||!det||!appr)return;
+  var mine=DBSTATE==='ready'&&!isAdmin();
+  if(mine&&box.parentNode!==host){host.appendChild(box);host.appendChild(det);}
+  else if(!mine&&box.parentNode===host){appr.appendChild(box);appr.appendChild(det);}
+  host.hidden=!mine;
 }
 /* Called when we learn whether the person is an admin: rebuilds everything that shows or hides costs */
 function roleChanged(){
@@ -1424,12 +1432,12 @@ function myRow(d){
     '<td class="num">'+num(+d.personDays||0,0)+'</td><td class="num">'+inr(+d.valueYearly||0)+'</td><td style="white-space:nowrap">'+acts+'</td></tr>';
 }
 function renderMine(){
-  var h='<div class="reg-head"><h2 style="margin:0;font-size:24px;font-weight:600">My entries</h2></div>';
+  var h='<div class="reg-head"><h2 style="margin:0;font-size:22px;font-weight:600">Your entries</h2></div>';
   if(!ME.id)return h+'<p class="empty">Sign in to see your entries.</p>';
-  h+='<p class="note" style="margin:0 0 6px">Entries you have submitted. An admin works out the cost and verifies each one.</p>';
+  h+='<p class="note" style="margin:0 0 6px">Entries you have submitted: open one to see it, or edit it until an admin verifies it. To register a new project, use the steps below.</p>';
   var back=regDocs.filter(function(d){return wfOf(d)==='info';}).length;
   if(back)h+='<p class="alert warn"><b>'+back+' of your entr'+(back===1?'y needs':'ies need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
-  if(!regDocs.length)return h+'<p class="empty">Nothing submitted yet. Register a project on the Registration page.</p>';
+  if(!regDocs.length)return h+'<p class="empty">Nothing submitted yet. Register your first project with the steps below.</p>';
   var vy=0,vo=0;regDocs.forEach(function(d){vy+=(+d.valueYearly||0);vo+=(+d.valueOnce||0);});
   h+='<div class="chips"><div class="chip"><b>'+regDocs.length+'</b><span>Entries</span></div><div class="chip"><b>'+short(vy)+'</b><span>Value created per year</span></div><div class="chip"><b>'+short(vo)+'</b><span>One-time value</span></div></div>';
   var rank={info:0,pending:1,verified:2};
@@ -1439,6 +1447,7 @@ function renderMine(){
 function renderAppr(){
   var box=$('#apbox');if(!box)return;
   var h='';
+  placeMine();
   if(DBSTATE==='ready'&&!isAdmin()){box.innerHTML=renderMine();renderDetail();return;}
   h='<div class="reg-head"><h2 style="margin:0;font-size:24px;font-weight:600">Approval</h2>';
   if(DBSTATE==='ready'){

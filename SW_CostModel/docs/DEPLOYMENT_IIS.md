@@ -145,7 +145,6 @@ Settings in `Web.config` `<appSettings>`:
 | `LdapUseProxy` | `false` (default): connect straight to the API. `true`: go through the server's proxy settings. |
 | `LdapTimeoutSeconds` | How long to wait for the API (15) |
 | `AdminUsers` | User IDs that are always admins, comma separated (`rakeshbs`). Others are made admins in the database (below). |
-| `DashboardAdminUsers` | User IDs that may open the Dashboard (`rakeshbs`) |
 | `AllowSelfVerification` | `false`: an admin cannot verify an entry they submitted themselves |
 | `LoginHours` | How long a sign-in lasts (8) |
 
@@ -248,10 +247,12 @@ Current Edge, Chrome or Firefox 126 or later. Internet Explorer is not supported
    **v10 Team capacity**: run `02_create_tables.sql` (adds `dbo.SwCapacityPeriod` and two columns), `03_seed_master_data.sql` (adds the capacity
    settings) and `09_capacity.sql` (support effort of existing entries) before copying the new files; rebuild and publish (C# changed, new
    `App_Code/CapacityRepository.cs`). The check stays off until an admin enters the number of employees in Masters > Manpower > Team capacity.
-   **v10 Dashboard administrator**: the Dashboard opens only for the user IDs in `DashboardAdminUsers` in `Web.config` (comma separated);
-   everyone else does not see the link or the page.
+   **v10 pages by role**: normal users see only Registration (with their own entries) and the Report; Masters, Approval, Print, Excel upload and the
+   Dashboard are for admins (IsAdmin in `dbo.SwAppUser` or `AdminUsers`). Copy `App_Code/PageAccess.cs` (new) and the four pages with their `.cs`; the
+   `DashboardAdminUsers` key is no longer used: remove it from the server's `Web.config`. New Dashboard slides and exports: copy `assets/js/dashboard.js`,
+   `assets/css/estimator.css` and `project_dashboard.aspx` (the PDF uses `assets/js/vendor/jspdf.umd.min.js`, already on the server).
    **v10 LDAP sign-in**: section 6. Copy `Default.aspx`, `Default.aspx.cs`, `ldapcheck.aspx`, `ldapcheck.aspx.cs`, `App_Code/LdapClient.cs`, `LoginModule.cs` and `CurrentUser.cs`; add the
-   `LdapApiUrl`, `LdapProtocol`, `LdapUseProxy`, `LdapApiCertThumbprint`, `LdapTimeoutSeconds`, `AdminUsers` and `DashboardAdminUsers` keys to the server's `Web.config` and remove
+   `LdapApiUrl`, `LdapProtocol`, `LdapUseProxy`, `LdapApiCertThumbprint`, `LdapTimeoutSeconds` and `AdminUsers` keys to the server's `Web.config` and remove
    the old `LoginPasswordSha256`, `DashboardAdminUser` and `DashboardAdminPasswordSha256`; run `02_create_tables.sql`.
    **v10 visual slides**: copy `assets/img` (the header photos), `assets/js/dashboard-visual.js` and `assets/css/dashboard-visual.css`. No database change:
    the slides are worked out from the register (the benefits come from each entry's saved estimate).

@@ -74,13 +74,6 @@ public partial class LoginPage : Page
             return;
         }
 
-        // Sent here by the Dashboard: it needs the administrator's sign-in, so do not go straight back.
-        if (Request.QueryString["admin"] == "1" && !LoginModule.IsDashboardAdmin(Context))
-        {
-            MessageHtml = "The Dashboard is only for its administrators. Sign in with a user ID that has access to it.";
-            return;
-        }
-
         // Already signed in: go straight on.
         if (Context.User != null && Context.User.Identity.IsAuthenticated)
         {

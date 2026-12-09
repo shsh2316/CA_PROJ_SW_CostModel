@@ -16,13 +16,14 @@
     <div class="seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="true">White</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></div>
   </header>
   <nav class="pnav" aria-label="Pages">
-    <button type="button" data-page="master">Masters</button>
+    <%-- Normal users: Registration and Report. Admins: everything. (The script hides the admin buttons too, and the server refuses the calls.) --%>
+    <% if (PageAccess.ShowAdmin(Context)) { %><button type="button" data-page="master">Masters</button><% } %>
     <button type="button" data-page="reg">Registration</button>
-    <button type="button" data-page="appr">Approval</button>
+    <% if (PageAccess.ShowAdmin(Context)) { %><button type="button" data-page="appr">Approval</button>
     <a href="project_upload.aspx">Excel upload</a>
-    <button type="button" data-page="print">Print</button>
+    <button type="button" data-page="print">Print</button><% } %>
     <a href="project_report.aspx">Report</a>
-    <% if (LoginModule.IsDashboardAdmin(Context)) { %><a href="project_dashboard.aspx">Dashboard</a><% } %>
+    <% if (PageAccess.ShowAdmin(Context)) { %><a href="project_dashboard.aspx">Dashboard</a><% } %>
     <a href="<%= ResolveUrl("~/Default.aspx") %>?logout=1">Sign out</a>
   </nav>
 
@@ -34,6 +35,8 @@
   </section>
 
   <section class="page" id="p-reg">
+    <%-- normal users: their own entries (open, edit, delete) are shown here, above the registration steps (estimator.js placeMine) --%>
+    <div id="mineHost" class="minehost" hidden></div>
     <div class="steps" id="steps" role="tablist" aria-label="Registration steps"></div>
     <div class="strip" id="strip" aria-live="polite"></div>
     <div id="wiz"></div>

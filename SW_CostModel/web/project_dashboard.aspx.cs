@@ -7,7 +7,7 @@ using System.Web.UI;
 /// The page is drawn by assets/js/dashboard.js from api/estimator.ashx?action=projects&lite=1 (the register without
 /// each saved estimate). Nothing is read from the
 /// database here; the sign-in check is done by LoginModule before this page runs.
-/// Only the dashboard administrator (LoginModule.IsDashboardAdmin) may open it: anyone else goes to the login page to sign in as the administrator.
+/// Only admins may open it (PageAccess); anyone else goes to the Registration page.
 /// </summary>
 public partial class ProjectDashboardPage : Page
 {
@@ -15,10 +15,6 @@ public partial class ProjectDashboardPage : Page
     {
         Response.Cache.SetCacheability(HttpCacheability.NoCache);
         Response.Cache.SetNoStore();
-        if (!LoginModule.IsDashboardAdmin(Context))
-        {
-            Response.Redirect(ResolveUrl(LoginModule.LoginPath) + "?admin=1&returnUrl=" + HttpUtility.UrlEncode(Request.RawUrl), false);
-            Context.ApplicationInstance.CompleteRequest();
-        }
+        PageAccess.SendNonAdminAway(this);   // the Dashboard is for admins
     }
 }

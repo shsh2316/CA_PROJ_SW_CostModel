@@ -65,8 +65,10 @@ Full steps and troubleshooting: [docs/DEPLOYMENT_IIS.md](docs/DEPLOYMENT_IIS.md)
 Everyone signs in with their own company user ID and password (checked by the company LDAP API); the user ID is recorded as who
 submitted and approved, with the name and e-mail the API returns. **Admins** (IsAdmin in `dbo.SwAppUser`, or listed in `AdminUsers`):
 costs, rates, loadings, ROI and payback; Approval for everyone's entries; verify or send back an entry (not their own unless
-`AllowSelfVerification` is true); Masters, Excel upload, Print / quotation, and the report. **Everyone else** registers and edits their own
-entries and sees them without cost figures (the server withholds costs).
+`AllowSelfVerification` is true); Masters, Excel upload, Print / quotation, the Dashboard and the report. **Everyone else** sees only
+**Registration** and the **Report**: they register projects, and their own entries are listed at the top of Registration ("Your entries": open,
+edit until verified, delete), without cost figures. The admin pages are left out of their menu by the server, Excel upload and the Dashboard
+send them back to Registration, and the API refuses the admin calls (`App_Code/PageAccess.cs`, `CurrentUser.RequireAdmin`).
 
 ## Changing the masters
 
@@ -102,12 +104,24 @@ until the number of employees is entered.
 
 ## Dashboard
 
-**Dashboard** in the menu (`project_dashboard.aspx`, only for the dashboard administrators listed in `DashboardAdminUsers` in `Web.config`) shows the register as a deck of five slides: **Summary**, **Money** (in-house against the
+**Dashboard** in the menu (`project_dashboard.aspx`, for admins) shows the register as a deck: five visual slides, then **Summary**, **Money** (in-house against the
 software-company benchmark by financial year, project type and department), **Effort / FTE** (1 FTE = 2,740 hours), **Value** (value a year, return and
-payback) and the **project list** with a PDF of each estimate.
+payback), **Trends** (this financial year against the last: projects, cost avoided, person-days, value, with ▲ / ▼; cost avoided each year and in total;
+in-house cost as % of the benchmark; top 10 by cost avoided), **Capacity and pipeline** (team hours booked against available by year, projects running
+and starting in the next 12 months, the review queue and how long entries have waited, projects ending in the next 90 days) and the **project list**
+with a PDF of each estimate.
+
+- **Filters**: Financial year, Department, Project type, Status and Review (each a drop-down list with tick boxes and counts), with the period and the
+  project choice; every slide follows them, and they are kept in the address (a link to the same view).
+- **Drill-down**: click (or Enter on) any bar, column or listed project to see the projects behind it, sortable, with their PDF; **Show only these**
+  narrows every slide to them.
+- **Present**: full screen with a bar (slide number, dots, *Next slide every* 10 / 20 / 30 / 60 s, Pause or the P key, Exit); moving the mouse shows the
+  bar and puts off the next slide.
+- **All slides as PDF** (one 16:9 page per slide) and **One-page summary**: one A4 page for management (key figures, this year against the last, cost
+  by year, team capacity, the five largest cost avoided, the review queue) to print or download as PDF.
 
 - **Choose the projects**: a date range (*From* / *To*: projects running at any time in the period, by their start and end dates; presets *This financial year*,
-  *Last 12 months*, *All dates*), *Include projects without dates*, *Verified only*, and **Projects**: a searchable list with tick boxes (none ticked = all that match).
+  *Last 12 months*, *All dates*), *Include projects without dates*, the filters above, and **Projects**: a searchable list with tick boxes (none ticked = all that match).
 - The choice is kept in the address (copy the link to share the same view) and in the browser for the next visit.
 - **Previous / Next**, the arrow keys or the slide strip move between slides; **Present** shows the slide full screen; **Print** gives one slide per landscape page
   (choose *Save as PDF* in the print dialog for a file).
