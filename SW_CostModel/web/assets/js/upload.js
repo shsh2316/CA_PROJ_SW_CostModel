@@ -129,9 +129,19 @@ function paintResults(){
     '<div class="tw"><table class="dual"><thead><tr><th>File and line</th><th>Project and checks</th><th class="num">One-time</th><th class="num">Per year</th><th class="num">Total cost</th><th class="num">Total benchmark</th><th class="num">Value / year</th><th class="num">Payback</th><th>Status</th><th></th></tr></thead><tbody>'+
     UPL.map(rowHTML).join('')+'</tbody></table></div>'+
     '<p class="note">Costs are Central Automation\'s, over each project\'s years of ownership, worked out with the current masters. Submitted projects wait on the estimator\'s Approval page for an admin to verify. "Open in estimator" lets you refine a project (for example split the team into roles) before submitting it there.</p>'+
+    overCapHTML()+
     '<div class="actions"><button type="button" class="btn primary" data-act="submitAll"'+(todo&&!busy?'':' disabled')+'>Submit all ready projects'+(todo?' ('+todo+')':'')+'</button>'+
     '<button type="button" class="btn" data-act="summary"'+(read.length?'':' disabled')+'>Download cost summary (Excel)</button>'+
     '<button type="button" class="btn" data-act="clear">Clear the list</button></div>';
+}
+
+/* projects refused because they go over the team's capacity: an admin can submit them with one reason */
+function overCapHTML(){
+  var n=UPL.filter(function(u){return u.overCap&&!u.submitted;}).length;
+  if(!n)return '';
+  return '<div class="alert warn"><b>'+n+' project'+(n===1?' goes':'s go')+' beyond the time the team has.</b> Reduce the effort or change the dates in the sheet, or save '+(n===1?'it':'them')+' over capacity with a reason (kept in each entry\'s history).'+
+    '<label class="f wide" style="margin-top:8px"><span class="fl">Reason to save over capacity</span><textarea id="upCapReason" rows="2" maxlength="300"></textarea></label>'+
+    '<button type="button" class="btn" data-act="overCap"'+(busy?' disabled':'')+'>Submit '+(n===1?'it':'them')+' over capacity</button></div>';
 }
 
 /* ---------- cost summary (Excel) ---------- */
@@ -156,7 +166,8 @@ function entryOf(st,R){
   return Object.assign({key:E.slug(st.name)+'_'+r.fy+'_'+r.kind,name:st.name||'',type:st.type,model:st.model,fy:r.fy,kind:r.kind,status:r.status,
     department:st.q.to||'',note:r.note||'',start:r.start||'',end:r.end||'',state:E.savedState(st)},E.figuresOf(st,R));
 }
-async function submit(idx){
+/* reason: an admin's reason to save projects that go over the team's capacity (kept in each entry's history) */
+async function submit(idx,reason){
   if(busy)return;
   var list=idx.map(function(i){return UPL[i];}).filter(function(u){return u&&u.st&&!u.submitted&&!u.flag;});
   if(!list.length)return;
@@ -166,10 +177,10 @@ async function submit(idx){
     var u=list[k];
     say('Submitting '+(k+1)+' of '+list.length+'…',false);
     try{
-      await E.api('submitProject',{id:'',entry:entryOf(u.st,u.R),reply:''});
-      u.submitted=true;u.failed='';done++;
+      await E.api('submitProject',{id:'',entry:entryOf(u.st,u.R),reply:'',capacityReason:reason||''});
+      u.submitted=true;u.failed='';u.overCap=false;done++;
       MINE[u.key]={wf:'pending',name:u.st.name};
-    }catch(e){u.failed=(e&&e.message)||'The server did not accept it.';failed++;}
+    }catch(e){u.failed=(e&&e.message)||'The server did not accept it.';u.overCap=!!(e&&e.code==='over_capacity');failed++;}
   }
   busy=false;checkKeys();paintResults();
   say(done+' project'+(done===1?'':'s')+' submitted for verification'+(failed?', '+failed+' not submitted (see the list)':'')+'.',failed>0&&!done);
@@ -191,6 +202,11 @@ document.addEventListener('click',function(e){
   var act=t.dataset.act,i=+t.dataset.i;
   if(!act)return;
   if(act==='submitAll')submit(UPL.map(function(u,n){return n;}));
+  else if(act==='overCap'){
+    var why=String(($('#upCapReason')||{}).value||'').trim();
+    if(why.length<10){say('Give a reason (at least 10 characters) to save over capacity.',true);return;}
+    submit(UPL.map(function(u,n){return u.overCap&&!u.submitted?n:-1;}).filter(function(n){return n>=0;}),why);
+  }
   else if(act==='submit')submit([i]);
   else if(act==='summary'){summary();toast('Cost summary ready');}
   else if(act==='clear'){if(!busy){UPL=[];say('',false);paintResults();}}

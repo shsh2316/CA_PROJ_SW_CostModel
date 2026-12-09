@@ -16,6 +16,9 @@ using System.Web.Management;
 ///   POST api/estimator.ashx?action=sendBack       { id, updated, comment }                       admins only
 /// People who are not admins never receive prices, rates or cost figures.
 ///   POST api/estimator.ashx?action=deleteProject  { id }
+///   GET  api/estimator.ashx?action=capacity       team capacity by year: hours available and booked
+///   POST api/estimator.ashx?action=checkCapacity  { id?, entry }  hours an entry would use, by year, and whether it goes over
+///   submitProject refuses with 409 over_capacity when an entry would go over; an admin may send { capacityReason } to save it anyway.
 /// Errors come back as { error: { code, message } } with an HTTP error status.
 /// The code is compiled by IIS on first use (App_Code); nothing to build or install.
 /// </summary>
@@ -102,6 +105,19 @@ public class EstimatorApi : IHttpHandler
                 return Ok(null);
             case "submitProject:POST":
                 return Ok(ProjectRepository.Submit(user, body));
+            case "capacity:GET":
+                return CapacityRepository.Summary(user);
+            case "checkCapacity:POST":
+            {
+                // what an entry would use, before it is submitted (hours only, no costs)
+                user.RequireSignIn();
+                IDictionary<string, object> entry = Json.Obj(body, "entry");
+                if (entry == null) throw new ApiException(400, "bad_request", "The entry is missing.");
+                // the entry's own saved version (being edited, or a resubmission of your own entry) is not counted twice
+                string id = Json.Text(body, "id", 200), key = Json.Text(entry, "key", 100);
+                if (String.IsNullOrEmpty(id) && !String.IsNullOrEmpty(key)) id = ProjectRepository.OwnId(user, key);
+                return CapacityRepository.Preview(CapacityRepository.FromEntry(entry, id));
+            }
             case "verifyProject:POST":
                 ProjectRepository.Verify(user, body);
                 return Ok(null);

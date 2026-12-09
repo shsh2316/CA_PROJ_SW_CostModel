@@ -430,3 +430,19 @@ table.rep tr.total td{background:var(--steel-soft)}
   body.dash .spanel{min-height:0}
   table.rep{min-width:0}table.rep th,table.rep td{position:static;box-shadow:none}
 }
+
+/* team capacity: one row per year, registered hours (grey) and this project (teal; red when over) against the hours available */
+.capbox,.cappanel{display:flex;flex-direction:column;gap:8px;margin:0 0 10px}
+.cappanel{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--surface);margin:8px 0 12px}
+.caprow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,2fr) auto;gap:10px;align-items:center}
+.capl b{display:block;font-size:14px}
+.capl span{display:block;font-size:12.5px;color:var(--muted)}
+.capbar{height:14px;border-radius:7px;background:var(--line);overflow:hidden;display:flex}
+.capbar i{display:block;height:100%}
+.capbar i.b{background:#94a3b8}
+.capbar i.n{background:var(--steel)}
+.capbar.over i.n{background:var(--warn)}
+.capbar.full i.b{background:var(--warn)}
+.capr{font-size:13px;font-weight:600;white-space:nowrap;color:var(--steel)}
+.capr.over{color:var(--warn)}
+@media (max-width:767px){.caprow{grid-template-columns:1fr auto}.caprow .capbar{grid-column:1/-1;grid-row:2}}

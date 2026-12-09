@@ -122,6 +122,17 @@ CREATE TABLE dbo.SwSetting
 );
 GO
 
+/* 1f2. Team capacity: headcount by financial or calendar year (PeriodKey 'FY2026-27' or 'CY2026').
+        A year without a row uses the current headcount (setting cap.employees). See the Team capacity master. */
+IF OBJECT_ID('dbo.SwCapacityPeriod') IS NULL
+CREATE TABLE dbo.SwCapacityPeriod
+(
+    PeriodKey           VARCHAR(12)  NOT NULL CONSTRAINT PK_SwCapacityPeriod PRIMARY KEY,
+    Employees           INT          NOT NULL,
+    ExtraTimeEmployees  INT          NOT NULL CONSTRAINT DF_SwCapacityPeriod_Extra DEFAULT 0
+);
+GO
+
 /* 1g. Licences: database engines */
 IF OBJECT_ID('dbo.SwDbEngine') IS NULL
 CREATE TABLE dbo.SwDbEngine
@@ -253,6 +264,8 @@ CREATE TABLE dbo.SwProjectRegister
     EstimateJson          NVARCHAR(MAX)  NULL,              -- full estimate with the rates it was made with
     StartDate             DATE           NULL,              -- project start (dashboard date filter)
     EndDate               DATE           NULL,              -- project end; NULL = still running or not known
+    SupportDaysYearly     DECIMAL(10,1)  NULL,              -- in-house support (AMC) person-days a year after go-live (team capacity)
+    SupportYears          INT            NULL,              -- years of ownership that support lasts
     CONSTRAINT CK_SwReg_Kind     CHECK (Kind IN ('new','amc','enh')),
     CONSTRAINT CK_SwReg_Model    CHECK (DeliveryModel IS NULL OR DeliveryModel IN ('once','yearly')),
     CONSTRAINT CK_SwReg_Status   CHECK (Status IN ('planned','progress','completed')),
@@ -262,6 +275,8 @@ GO
 /* Upgrade of a database made before project dates existed (safe to run again) */
 IF COL_LENGTH('dbo.SwProjectRegister', 'StartDate') IS NULL ALTER TABLE dbo.SwProjectRegister ADD StartDate DATE NULL;
 IF COL_LENGTH('dbo.SwProjectRegister', 'EndDate') IS NULL ALTER TABLE dbo.SwProjectRegister ADD EndDate DATE NULL;
+IF COL_LENGTH('dbo.SwProjectRegister', 'SupportDaysYearly') IS NULL ALTER TABLE dbo.SwProjectRegister ADD SupportDaysYearly DECIMAL(10,1) NULL;
+IF COL_LENGTH('dbo.SwProjectRegister', 'SupportYears') IS NULL ALTER TABLE dbo.SwProjectRegister ADD SupportYears INT NULL;
 GO
 /* The page filters the register by who submitted the entry */
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_SwProjectRegister_SubmittedBy' AND object_id = OBJECT_ID('dbo.SwProjectRegister'))

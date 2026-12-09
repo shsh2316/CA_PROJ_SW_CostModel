@@ -61,7 +61,16 @@ public static class MasterRepository
         new SettingMap("quote.from",       "sw",  "quote.from",       null,           Kind.Text,   true),
         new SettingMap("quote.fromAddr",   "sw",  "quote.fromAddr",   null,           Kind.Text,   true),
         new SettingMap("quote.terms",      "sw",  "quote.terms",      null,           Kind.Text,   true),
-        new SettingMap("lic.calPerUser",   "lic", "calPerUser",       "calPerUserB",  Kind.Number, true)
+        new SettingMap("lic.calPerUser",   "lic", "calPerUser",       "calPerUserB",  Kind.Number, true),
+        // Team capacity (CapacityRepository): hours, not money, so everyone may read them
+        new SettingMap("cap.employees",    "man", "cap.employees",    null,           Kind.Number, false),
+        new SettingMap("cap.hoursDay",     "man", "cap.hoursDay",     null,           Kind.Number, false),
+        new SettingMap("cap.extraPeople",  "man", "cap.extraPeople",  null,           Kind.Number, false),
+        new SettingMap("cap.extraHours",   "man", "cap.extraHours",   null,           Kind.Number, false),
+        new SettingMap("cap.workDays",     "man", "cap.workDays",     null,           Kind.Number, false),
+        new SettingMap("cap.calendar",     "man", "cap.calendar",     null,           Kind.Flag,   false),
+        new SettingMap("cap.shareOn",      "man", "cap.shareOn",      null,           Kind.Flag,   false),
+        new SettingMap("cap.sharePct",     "man", "cap.sharePct",     null,           Kind.Number, false)
     };
 
     /* ================= load ================= */
@@ -91,6 +100,7 @@ public static class MasterRepository
         Read("SELECT RoleName, DefaultLevel FROM dbo.SwRole ORDER BY SortOrder, RoleId", r =>
             roles.Add(new Dictionary<string, object> { { "role", Db.Str(r, "RoleName") }, { "level", Db.Str(r, "DefaultLevel") } }));
         man["roles"] = roles;
+        Json.Set(man, "cap.years", CapacityRepository.LoadYears());
 
         if (includeCosts)
             Read("SELECT Model, Item, ValueCA, ValueBenchmark FROM dbo.SwHwPrice", r =>
@@ -182,6 +192,7 @@ public static class MasterRepository
         else if (key == "hw") SaveHardware(batch, doc);
         else if (key == "lic") SaveLicences(batch, doc);
         else if (key == "val") SaveValueCategories(batch, doc);
+        if (key == "man") CapacityRepository.SaveYears(batch, Json.List(Json.Obj(doc, "cap"), "years"));
         SaveSettings(batch, key, doc);
         batch.Add("INSERT dbo.SwMasterAudit (MasterKey, SavedBy, MasterJson) VALUES (@k, @by, @json)",
             "@k", key, "@by", user.Login, "@json", Json.Serializer().Serialize(doc));

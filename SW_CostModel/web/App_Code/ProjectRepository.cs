@@ -234,8 +234,7 @@ public static class ProjectRepository
 
         string reply = Json.Text(body, "reply", 2000);
         string editingId = Json.Text(body, "id", 200);
-        string ownId = key + "_" + Regex.Replace(user.Login, "[^A-Za-z0-9_-]", "");
-        if (ownId.Length > 200) ownId = ownId.Substring(0, 200);
+        string ownId = OwnId(user, key);
         bool costed = user.IsAdmin;   // entries from others arrive without costs
 
         string id = ownId, wf = null, by = null, existingName = null;
@@ -262,6 +261,11 @@ public static class ProjectRepository
         };
         fields.AddRange(Figures(e, costed));
 
+        // Team capacity: refused when the hours would go beyond what the team has, unless an admin saves it over capacity with a reason
+        CapacityRepository.Work work = CapacityRepository.FromEntry(e, id);
+        string capacityNote = CapacityRepository.Check(user, work, Json.Text(body, "capacityReason", 400));
+        fields.AddRange(new object[] { "@supDays", work.SupportDays > 0 ? (object)Math.Round(work.SupportDays, 1) : null, "@supYears", work.SupportYears > 0 ? (object)work.SupportYears : null });
+
         // The checks above were made a moment ago; the guard repeats them when the write happens.
         var batch = new Db.Batch();
         if (wf == null)
@@ -270,9 +274,9 @@ public static class ProjectRepository
             batch.Add(
                 "INSERT dbo.SwProjectRegister (RegisterId, EntryKey, FinYear, Kind, DeliveryModel, Status, ProjectName, ProjectType, Department, " +
                 "ValueINR, BenchmarkValueINR, ChargedINR, OneTimeINR, BenchmarkOneTimeINR, YearlyRunINR, BenchmarkYearlyRunINR, PersonDays, TeamSize, " +
-                "ValueCreatedYearlyINR, ValueCreatedOneTimeINR, Note, Workflow, SubmittedBy, CostedBy, EstimateJson, StartDate, EndDate) " +
+                "ValueCreatedYearlyINR, ValueCreatedOneTimeINR, Note, Workflow, SubmittedBy, CostedBy, EstimateJson, StartDate, EndDate, SupportDaysYearly, SupportYears) " +
                 "VALUES (@id, @key, @fy, @kind, @model, @status, @name, @type, @dept, " +
-                "@value, @valueB, @charged, @oneTime, @oneTimeB, @yearly, @yearlyB, @pd, @team, @valYear, @valOnce, @note, 'pending', @by, @costedBy, @state, @start, @end)",
+                "@value, @valueB, @charged, @oneTime, @oneTimeB, @yearly, @yearlyB, @pd, @team, @valYear, @valOnce, @note, 'pending', @by, @costedBy, @state, @start, @end, @supDays, @supYears)",
                 fields.ToArray());
         }
         else
@@ -282,14 +286,23 @@ public static class ProjectRepository
             batch.Add(
                 "UPDATE dbo.SwProjectRegister SET EntryKey = @key, FinYear = @fy, Kind = @kind, DeliveryModel = @model, Status = @status, " +
                 "ProjectName = @name, ProjectType = @type, Department = @dept, Note = @note, Workflow = 'pending', UpdatedAt = SYSUTCDATETIME(), " +
-                "VerifiedBy = NULL, VerifiedAt = NULL, CostedBy = @costedBy, EstimateJson = @state, StartDate = @start, EndDate = @end, " + FigureAssignments + " WHERE RegisterId = @id",
+                "VerifiedBy = NULL, VerifiedAt = NULL, CostedBy = @costedBy, EstimateJson = @state, StartDate = @start, EndDate = @end, SupportDaysYearly = @supDays, SupportYears = @supYears, " + FigureAssignments + " WHERE RegisterId = @id",
                 fields.ToArray());
         }
 
         bool wasInfo = wf == "info";
-        AddLog(batch, id, wasInfo ? "reply" : "submit", user.Login, wasInfo ? reply : null);
+        string logText = wasInfo ? reply : null;
+        if (capacityNote != null) logText = String.IsNullOrEmpty(logText) ? capacityNote : logText + "\n" + capacityNote;
+        AddLog(batch, id, wasInfo ? "reply" : "submit", user.Login, logText);
         batch.Commit(409, "conflict", "This entry changed while you were saving it. Reload the page and try again.");
         return id;
+    }
+
+    /// <summary>The register id a person's own entry gets: its key and their login.</summary>
+    public static string OwnId(CurrentUser user, string key)
+    {
+        string id = key + "_" + Regex.Replace(user.Login ?? "", "[^A-Za-z0-9_-]", "");
+        return id.Length > 200 ? id.Substring(0, 200) : id;
     }
 
     /// <summary>Cost figures and value creation as SQL parameters. Without costs the cost figures are 0 / NULL.</summary>

@@ -20,7 +20,9 @@ var MDEF={
     ratesB:{Junior:6000,Mid:10000,Senior:16000,Lead:22000,Architect:32000},
     roles:[{role:'Project lead',level:'Lead'},{role:'Solution architect',level:'Architect'},{role:'Full-stack developer',level:'Senior'},{role:'Full-stack developer',level:'Mid'},
       {role:'UI / UX designer',level:'Mid'},{role:'Tester / QA',level:'Junior'},{role:'Database engineer',level:'Senior'},{role:'AI / vision engineer',level:'Senior'},
-      {role:'DevOps / infrastructure engineer',level:'Mid'},{role:'Security engineer',level:'Senior'}]},
+      {role:'DevOps / infrastructure engineer',level:'Mid'},{role:'Security engineer',level:'Senior'}],
+    /* team capacity: hours the team has in a year (financial or calendar); 0 employees = check off */
+    cap:{employees:0,hoursDay:8,extraPeople:10,extraHours:1,workDays:240,calendar:false,shareOn:false,sharePct:60,years:[]}},
   hw:{onprem:{cpu:8000,ram:1500,hdd:15000,ssd:55000,nvme:80000,opsPct:10},
     onpremB:{cpu:9600,ram:1800,hdd:18000,ssd:66000,nvme:96000,opsPct:15},
     cloud:{cpu:2500,ram:400,hdd:4000,ssd:9000,nvme:14000},
@@ -305,6 +307,9 @@ function calc(st,basis){
   R.warr=Math.min(12,Math.max(0,+a.warranty||0));
   R.esc=(+a.esc||0)/100;
   R.H=Math.max(1,Math.round(+a.years||1));
+  /* in-house support effort a year after go-live (team capacity): the support team's days, or in percent mode the AMC % of the
+     development person-days, plus change-request and deployment days */
+  R.supportDays=nAmc?(a.mode==='percent'?R.pd*(+a.pct||0)/100:(+a.people||0)*(+a.daysPerMonth||0)*12)+(+a.crDays||0)+(+a.deployDays||0):0;
   R.gstRate=fin.gstOn?(+fin.gst||0)/100:0;
   R.oneSub=R.dev+R.capex+R.licOne+R.svcOnce;
   R.oneGst=R.oneSub*R.gstRate;
@@ -566,6 +571,7 @@ function buildWizard(){
   h+='<div class="panel" data-panel="review"><h2>Review and submit</h2><p class="lead">'+(adm?'Check the cost, then submit it for verification by another admin.':'Check the details, then submit. An admin works out the cost and verifies the entry.')+'</p>'+
     '<div id="revRes"></div>'+
     '<div class="blk" data-need="adv"><h3 class="sub">Loadings and tax</h3>'+fieldsHTML(P_ADV)+'</div>'+
+    '<h3 class="sub">Team capacity</h3><div id="capBox" class="capbox" aria-live="polite"></div>'+
     '<h3 class="sub">Submit</h3>'+fieldsHTML(P_SUBMIT)+'<div id="editBanner"></div>'+
     '<div class="actions"><button type="button" class="btn primary" id="saveReg">Submit for verification</button><button type="button" class="btn" id="copySum">Copy summary</button><button type="button" class="btn" id="resetDraft">Start a new estimate</button><button type="button" class="btn" id="useMasters">Use the current masters</button></div>'+
     '<p class="note">Anyone can submit. One verification by an admin (not the person who submitted) makes the entry final. Submitting again for the same project, year and record type updates your own entry until it is verified.</p></div>';
@@ -833,7 +839,7 @@ function update(){
   var vn=$('#valNote');if(vn)vn.textContent=S.value.items.length?'Value created: '+inr(LAST.val.yearly)+' per year and '+inr(LAST.val.once)+' one-time.':'';
   var rn=$('#rateNote');if(rn)rn.textContent='Cost per person-day, Central Automation / benchmark: '+LEVELS.map(function(l){return l+' '+inr(S.rates[l]||0)+' / '+inr((S.ratesB||{})[l]||0);}).join(', ')+'. Complexity multiplies the total.';
   var ln=$('#licNote');if(ln&&!isAdmin())ln.textContent='';else if(ln){var d=S.lic;ln.textContent=dbLabel(S)+': '+inr(d.dbPrice)+' (CA) / '+inr(d.dbPriceB)+' (benchmark) per core, minimum '+d.dbMin+' cores, support '+d.dbSupport+'% per year. '+osLabel(S)+': '+inr(d.osPerServer)+' / '+inr(d.osPerServerB)+' per server.';}
-  if(STEP==='review'){var rv=$('#revRes');if(rv)rv.innerHTML='<div class="res">'+(isAdmin()?resultsHTML(S,LAST):reviewHTML(S,LAST))+'</div>';}
+  if(STEP==='review'){var rv=$('#revRes');if(rv)rv.innerHTML='<div class="res">'+(isAdmin()?resultsHTML(S,LAST):reviewHTML(S,LAST))+'</div>';checkCapacity();}
   updateBanner();
   saveDraft();
   if(PVID==='draft')paintPrint();
@@ -939,7 +945,19 @@ function masterBody(k){
   if(k==='man'){
     h+='<h3 class="sub" style="margin-top:0">Cost per person-day by level</h3><div class="fields">'+LEVELS.map(function(l){return mf2(l,'man.rates.'+l,'man.ratesB.'+l,'₹ / day');}).join('')+'</div>'+
        '<h3 class="sub">Role catalogue</h3><p class="note" style="margin:0 0 8px">Roles suggested in the registration team table. Choosing one sets the level.</p>'+
-       mlist('man.roles',[{k:'role',label:'Role',type:'text'},{k:'level',label:'Default level',type:'select',opts:lvlOpts}],'Add role');
+       mlist('man.roles',[{k:'role',label:'Role',type:'text'},{k:'level',label:'Default level',type:'select',opts:lvlOpts}],'Add role')+
+       '<h3 class="sub">Team capacity</h3><p class="note" style="margin:0 0 8px">The hours the department has in a year. A project that would take the registered hours beyond them cannot be submitted; an admin can still save it with a reason. Projects use their person-days × 8 h, spread over their dates, and after go-live their yearly support days.</p><div class="fields">'+
+       mf('Employees in the department','man.cap.employees','number',{unit:'people',hint:'0 = capacity check off'})+
+       mf('Working hours a day','man.cap.hoursDay','number',{unit:'hours',hint:'Shift 8:30 to 17:30 less breaks'})+
+       mf('People who regularly work extra time','man.cap.extraPeople','number',{unit:'people'})+
+       mf('Extra hours a day they work','man.cap.extraHours','number',{unit:'hours',hint:'For example till 18:30 = 1'})+
+       mf('Working days a year','man.cap.workDays','number',{unit:'days',hint:'After weekly offs, holidays and leave'})+
+       mf('Count by calendar year (January to December) instead of financial year (April to March)','man.cap.calendar','check')+
+       mf('Only a share of the time is for projects (the rest: Level 2 support, breakdowns, maintenance, training)','man.cap.shareOn','check')+
+       mf('Share of time for projects','man.cap.sharePct','number',{unit:'%',hint:'Used only when the box above is ticked'})+'</div>'+
+       '<p class="note" id="capPrev" style="margin:4px 0 10px"></p>'+
+       '<h3 class="sub">Headcount by year (optional)</h3><p class="note" style="margin:0 0 8px">For a year when the team was a different size. Year as FY2026-27 or CY2026; a year not listed uses the numbers above.</p>'+
+       mlist('man.cap.years',[{k:'period',label:'Year',type:'text',w:110},{k:'employees',label:'Employees',type:'number'},{k:'extra',label:'People on extra time',type:'number'}],'Add a year');
   }else if(k==='hw'){
     h+='<h3 class="sub" style="margin-top:0">On-premise unit prices</h3><div class="fields">'+
       mf2('CPU per core','hw.onprem.cpu','hw.onpremB.cpu','₹')+mf2('RAM per GB','hw.onprem.ram','hw.onpremB.ram','₹')+mf2('HDD per TB','hw.onprem.hdd','hw.onpremB.hdd','₹')+
@@ -989,6 +1007,7 @@ function renderMaster(){
   paintMasterSave();
 }
 function paintMasterSave(){
+  var cp=$('#capPrev');if(cp)cp.textContent=capPreview();
   var b=$('#mSave'),s=$('#mStat');if(!b)return;
   b.disabled=!MDIRTY[MTAB];
   if(s)s.textContent=MDIRTY[MTAB]?'You have unsaved changes.':(DBSTATE==='ready'?'Saved for everyone. New estimates use these values.':'Saved on this device only.');
@@ -996,7 +1015,7 @@ function paintMasterSave(){
 async function saveMaster(key){
   var doc=clone(M[key]);
   if(DBSTATE==='ready'){
-    try{await api('saveMaster',{key:key,doc:doc});MDIRTY[key]=false;paintMasterSave();toast('Master saved. Existing estimates keep their rates: recalculate them on Approval');onMasterChange(true);}
+    try{await api('saveMaster',{key:key,doc:doc});MDIRTY[key]=false;paintMasterSave();if(key==='man'){capSig='';loadCapacity();}toast('Master saved. Existing estimates keep their rates: recalculate them on Approval');onMasterChange(true);}
     catch(e){toast(e.message||'Could not save');}
   }else{
     doc.updated=new Date().toISOString();
@@ -1056,7 +1075,7 @@ function applyRegister(reg){
   var sig=JSON.stringify(reg);
   if(sig===regSig)return;
   regSig=sig;regDocs=reg.projects||[];NAMES=reg.names||{};if(reg.sig)regServerSig=reg.sig;
-  renderAppr();fillPvSel();updateBanner();
+  renderAppr();fillPvSel();updateBanner();loadCapacity();capSig='';if(STEP==='review')checkCapacity();
   if(PAGE==='print')paintPrint();
 }
 /* Each request for server data gets a number: a slower, older answer that arrives after a newer one is ignored. */
@@ -1113,29 +1132,105 @@ function stateOf(d){var st=hydrate(d.state||'{}');if(d.costed===false&&isAdmin()
 function savedState(st){var c=clone(st);c.reg.reply='';c.dirty=false;return JSON.stringify(c);}
 /* Cost figures recorded in the register (admins only) and value creation (everyone) */
 function figuresOf(st,R){
-  var f={personDays:Math.round(R.pd*10)/10,team:R.headcount,valueYearly:Math.round(R.val.yearly),valueOnce:Math.round(R.val.once)};
+  var f={personDays:Math.round(R.pd*10)/10,team:R.headcount,valueYearly:Math.round(R.val.yearly),valueOnce:Math.round(R.val.once),
+    supportDaysYearly:Math.round((R.supportDays||0)*10)/10,supportYears:R.supportDays>0?R.H:0};
   if(isAdmin())Object.assign(f,{value:Math.round(recordValue(st,R)),valueB:Math.round(baseValue(st.reg.kind,R.b)),charged:Math.round(+st.reg.charged||0),
     oneTime:Math.round(R.oneTotal),oneTimeB:Math.round(R.b.oneTotal),yearly:Math.round(R.steady.total),yearlyB:Math.round(R.b.steady.total)});
   return f;
 }
-function submitEntry(st,R,editId,reply){
+function submitEntry(st,R,editId,reply,capacityReason){
   var r=st.reg;
   var entry=Object.assign({key:slug(st.name)+'_'+r.fy+'_'+r.kind,name:st.name||'',type:st.type,model:st.model,fy:r.fy,kind:r.kind,status:r.status,
     department:st.q.to||'',note:r.note||'',start:r.start||'',end:r.end||'',state:savedState(st)},figuresOf(st,R));
-  return api('submitProject',{id:editId||'',entry:entry,reply:String(reply||'')});
+  return api('submitProject',{id:editId||'',entry:entry,reply:String(reply||''),capacityReason:capacityReason||''});
 }
+/* ================= team capacity ================= */
+/* The server works out the hours (CapacityRepository): this page asks it what the estimate on screen would use, by year,
+   and shows it before Submit. Over capacity: nobody can submit, except an admin who gives a reason. */
+var CAP=null,capSig='',capTimer=0,CAPSUM=null;
+function capEntry(){
+  var r=S.reg,f=figuresOf(S,LAST||calc2(S));
+  return {key:slug(S.name)+'_'+r.fy+'_'+r.kind,fy:r.fy,start:r.start||'',end:r.end||'',personDays:f.personDays,supportDaysYearly:f.supportDaysYearly,supportYears:f.supportYears};
+}
+function checkCapacity(){
+  if(DBSTATE!=='ready'||!ME.id){CAP=null;paintCapacity();return;}
+  var e=capEntry(),sig=JSON.stringify([editingId||'',e]);
+  if(sig===capSig){paintCapacity();return;}
+  clearTimeout(capTimer);
+  capTimer=setTimeout(function(){
+    capSig=sig;
+    api('checkCapacity',{id:editingId||'',entry:e}).then(function(r){if(capSig===sig){CAP=r;paintCapacity();}},function(err){CAP={error:err.message};paintCapacity();});
+  },350);
+}
+function hrs(n){return num(Math.round(n||0))+' h';}
+function capBar(y){
+  var cap=Math.max(1,y.capacity),b=Math.min(100,y.booked/cap*100),n=Math.min(100-b,y.need/cap*100);
+  return '<div class="capbar'+(y.over?' over':'')+(y.booked>y.capacity?' full':'')+'" role="img" aria-label="'+esc(y.label+': '+hrs(y.booked)+' registered and '+hrs(y.need)+' for this project, of '+hrs(y.capacity))+'"><i class="b" style="width:'+b.toFixed(1)+'%"></i><i class="n" style="width:'+Math.max(0,n).toFixed(1)+'%"></i></div>';
+}
+function paintCapacity(){
+  var box=$('#capBox');if(!box)return;
+  var btn=$('#saveReg');
+  if(btn){btn.disabled=false;btn.textContent='Submit for verification';}
+  if(DBSTATE!=='ready'||!ME.id){box.innerHTML='<p class="note">The capacity check runs when the register is connected.</p>';return;}
+  if(!CAP){box.innerHTML='<p class="note">Checking the team\'s capacity…</p>';return;}
+  if(CAP.error){box.innerHTML='<p class="note">The capacity could not be checked: '+esc(CAP.error)+'. The server checks again when you submit.</p>';return;}
+  if(!CAP.on){box.innerHTML='<p class="note">The capacity check is off'+(isAdmin()?': enter the number of employees in Masters &gt; Manpower &gt; Team capacity.':'.')+'</p>';return;}
+  var h=CAP.periods.map(function(y){
+    var left=y.capacity-y.booked;
+    return '<div class="caprow"><div class="capl"><b>'+esc(y.label)+'</b><span>'+hrs(y.capacity)+' available for projects · '+hrs(y.booked)+' already registered · this project '+hrs(y.need)+'</span></div>'+capBar(y)+
+      '<div class="capr'+(y.over?' over':'')+'">'+(y.over?hrs(y.overBy)+' over':hrs(left-y.need)+' left')+'</div></div>';
+  }).join('');
+  if(CAP.over){
+    h+='<p class="alert warn"><b>This project goes beyond the time the team has.</b> Reduce the effort or move the dates'+(isAdmin()?', or save it over capacity with a reason (kept in the entry\'s history).':'; an admin can save it over capacity.')+'</p>';
+    if(isAdmin())h+='<label class="f wide"><span class="fl">Reason to save over capacity</span><textarea id="capReason" rows="2" maxlength="300" placeholder="For example: extra contract staff for this project"></textarea></label>';
+    if(btn){if(isAdmin())btn.textContent='Save over capacity';else btn.disabled=true;}
+  }
+  box.innerHTML=h;
+}
+/* the capacity of each year, for the Approval page (admins) */
+function loadCapacity(){
+  if(DBSTATE!=='ready'||!isAdmin())return;
+  api('capacity').then(function(r){CAPSUM=r;if(PAGE==='appr')renderAppr();},function(){CAPSUM=null;});
+}
+function capPanel(){
+  if(!CAPSUM)return '';
+  if(!CAPSUM.on)return '<p class="note">Team capacity check is off: enter the number of employees in Masters &gt; Manpower &gt; Team capacity.</p>';
+  var cur=CAPSUM.periods.filter(function(y){return y.booked>0||y.key===CAPSUM.current;});
+  return '<div class="cappanel"><h3 class="sub" style="margin:0 0 6px">Team capacity by '+(CAPSUM.calendar?'calendar':'financial')+' year</h3>'+cur.map(function(y){
+    var pct=y.capacity>0?Math.round(y.booked/y.capacity*100):0;
+    return '<div class="caprow"><div class="capl"><b>'+esc(y.label)+'</b><span>'+hrs(y.booked)+' registered of '+hrs(y.capacity)+'</span></div>'+capBar({capacity:y.capacity,booked:y.booked,need:0,over:y.booked>y.capacity,label:y.label})+
+      '<div class="capr'+(y.booked>y.capacity?' over':'')+'">'+pct+'%</div></div>';}).join('')+'</div>';
+}
+/* Masters: what the Team capacity settings give for one year */
+function capPreview(){
+  var c=M.man.cap||{},cal=!!c.calendar,now=new Date(),y=cal?now.getFullYear():(now.getMonth()>=3?now.getFullYear():now.getFullYear()-1);
+  var key=cal?'CY'+y:'FY'+y+'-'+String((y+1)%100).padStart(2,'0');
+  var row=(c.years||[]).filter(function(r){return String(r.period||'').toUpperCase()===key;})[0];
+  var emp=row?+row.employees||0:+c.employees||0,ex=row?+row.extra||0:+c.extraPeople||0;
+  var h=(emp*(+c.hoursDay||0)+ex*(+c.extraHours||0))*(+c.workDays||0),share=c.shareOn?Math.max(0,Math.min(100,+c.sharePct||0)):100;
+  if(!emp&&!(c.years||[]).length)return 'The capacity check is off until the number of employees is entered.';
+  return (cal?'Calendar year ':'FY ')+key.slice(2)+': ('+num(emp)+' × '+num(+c.hoursDay||0,1)+' h + '+num(ex)+' × '+num(+c.extraHours||0,1)+' h) × '+num(+c.workDays||0)+' days = '+hrs(h)+
+    (c.shareOn?', of which '+num(share)+'% for projects = '+hrs(h*share/100):', all of it for projects')+'.';
+}
+
 var BUSY=false;   /* one save, verify or send-back at a time: a double click must not send it twice */
 async function saveReg(){
   if(BUSY)return;
   if(DBSTATE!=='ready'){toast('The register is not available: '+DBERR);return;}
   if(!ME.id){toast('Sign in to submit entries');return;}
   if(!String(S.name||'').trim()){toast('Enter the project name in Basics');STEP='basics';update();return;}
+  var capReason='';
+  if(CAP&&CAP.over){
+    if(!isAdmin()){toast('This project goes over the team\'s capacity: reduce the effort or change the dates, or ask an admin');return;}
+    capReason=String(($('#capReason')||{}).value||'').trim();
+    if(capReason.length<10){toast('Give a reason (at least 10 characters) to save over capacity');var cr=$('#capReason');if(cr)cr.focus();return;}
+  }
   BUSY=true;
   try{
-    await submitEntry(S,LAST,editingId,S.reg.reply);
-    editingId=null;editingWf='';S.reg.reply='';
-    update();toast('Submitted for verification');loadRegister();
-  }catch(e){toast(e.message||'Could not submit');}
+    await submitEntry(S,LAST,editingId,S.reg.reply,capReason);
+    editingId=null;editingWf='';S.reg.reply='';capSig='';
+    update();toast(capReason?'Submitted over capacity; the reason is kept in its history':'Submitted for verification');loadRegister();loadCapacity();
+  }catch(e){toast(e.message||'Could not submit');if(e.code==='over_capacity'){capSig='';checkCapacity();}}
   finally{BUSY=false;}
 }
 async function verifyReg(id){
@@ -1357,6 +1452,7 @@ function renderAppr(){
        '<button type="button" class="btn" id="regCsv"'+(ver.length?'':' disabled')+'>Export verified (CSV)</button></div></div>';
     h+='<p class="note" style="margin:0 0 6px">Totals count verified entries only. Anyone can submit; one verification by an admin who did not submit it makes an entry final.</p>';
     if(isAdmin()&&ME.id)h+=rcPanel();
+    if(isAdmin())h+=capPanel();
     var back=ME.id?regDocs.filter(function(d){return wfOf(d)==='info'&&isMe(d.by);}).length:0;
     var wait=ME.id?regDocs.filter(function(d){return wfOf(d)==='pending'&&!isMe(d.by);}).length:0;
     if(back)h+='<p class="alert warn"><b>'+back+' of your entr'+(back===1?'y needs':'ies need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
@@ -1706,6 +1802,8 @@ if(!LIB)document.addEventListener('click',function(e){
     else if(path==='lic.db')nu={id:uid(),name:'New database',price:0,priceB:0,min:0,support:0};
     else if(path==='lic.os')nu={id:uid(),name:'New operating system',price:0,priceB:0};
     else if(path==='val.cats')nu={id:uid(),name:'New benefit',unit:'INR',rate:1};
+    else if(path==='man.cap.years'){var cy=new Date(),c0=M.man.cap||{},yy=c0.calendar?cy.getFullYear():(cy.getMonth()>=3?cy.getFullYear():cy.getFullYear()-1);
+      nu={period:c0.calendar?'CY'+yy:'FY'+yy+'-'+String((yy+1)%100).padStart(2,'0'),employees:+c0.employees||0,extra:+c0.extraPeople||0};}
     else nu={id:uid(),name:'New item',cat:'lic',type:'once',cost:0,costB:0};
     lst.push(nu);MDIRTY[key]=true;renderMaster();return;
   }

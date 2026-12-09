@@ -58,6 +58,7 @@ the `@DbName` in `01`, and the `CCCConString` in `Web.config`.
 | `database\06_admins_and_checks.sql` | checks only: users, master row counts, the pool account's rights, the register |
 | `database\07_import_ca_projects_list.sql` | optional, one-off: the 190 projects of the CA project list (July 2026) as verified, costed entries (`docs\PROJECT_SHEET.md`) |
 | `database\08_project_dates.sql` | optional, after `07`: start and end dates of the imported projects, for the Dashboard's date filter (only fills dates that are still empty; safe to run again) |
+| `database\09_capacity.sql` | after `02` and `03`: fills the yearly support effort of existing entries for the team-capacity check, and prints registered hours against capacity by year (safe to run again; run it again after a CSV import with `05`, which does not go through the site's check) |
 
 From a command prompt on the SQL Server machine (Windows authentication, stops at the first error):
 
@@ -216,6 +217,9 @@ Current Edge, Chrome or Firefox 126 or later. Internet Explorer is not supported
    on a database without them. Then run `08_project_dates.sql` for the dates of the imported project list. Rebuild and publish (C# files changed), copy the new pages
    (`project_dashboard.aspx`, `assets/js/dashboard.js`, `assets/css/dashboard-print.css`). The project CSV for script `05` now has 34 columns (Start date, End date at the end):
    an older 32-column CSV is rejected with a message; add the two columns (they may be empty).
+   **v10 Team capacity**: run `02_create_tables.sql` (adds `dbo.SwCapacityPeriod` and two columns), `03_seed_master_data.sql` (adds the capacity
+   settings) and `09_capacity.sql` (support effort of existing entries) before copying the new files; rebuild and publish (C# changed, new
+   `App_Code/CapacityRepository.cs`). The check stays off until an admin enters the number of employees in Masters > Manpower > Team capacity.
    **v10 Dashboard administrator**: the Dashboard opens only for the administrator. Add these two lines to the server's own `Web.config`
    `<appSettings>` (copy them from the repository's `Web.config`: the password is stored only as its SHA-256):
    `<add key="DashboardAdminUser" value="rakeshbs" />` and `<add key="DashboardAdminPasswordSha256" value="…" />`.

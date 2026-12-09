@@ -83,6 +83,21 @@ one-time. Choosing a benefit fills in its usual unit and value from the Value cr
 Automation cost: value over the years of ownership, return on cost and payback. Verified
 value is totalled by financial year on the Approval page and in `dbo.vw_SwYearlySummary`.
 
+## Team capacity
+
+The register cannot hold more in-house work than the department has hours for, so the savings it shows stay believable.
+**Masters > Manpower > Team capacity** (admins): employees, working hours a day (shift 8:30–17:30 less breaks), people who regularly work extra
+time and how many extra hours, working days a year, financial or calendar year, and optionally the share of time for projects (the rest being
+Level 2 support, breakdowns, maintenance, training). A year when the team was a different size gets its own row under *Headcount by year*.
+Capacity of a year = (employees × hours a day + people on extra time × extra hours) × working days (× the share, when that option is on).
+
+Each entry uses its person-days × 8 h, spread over its start and end dates (no dates: over its financial year), and after go-live its yearly
+support effort (AMC: support team days, or the AMC % of the development effort, plus change-request and deployment days) for its years of
+ownership. On Registration's last step a bar shows, for each year the project touches, the hours available, already registered and needed.
+A project that would go over cannot be submitted; an admin can save it with a reason, kept in the entry's history. The server checks every
+submit (also each Excel-upload row), so the limit cannot be bypassed from the page. Approval shows each year's capacity used. The check is off
+until the number of employees is entered.
+
 ## Dashboard
 
 **Dashboard** in the menu (`project_dashboard.aspx`, only for the dashboard administrator: `DashboardAdminUser` with its own password, `DashboardAdminPasswordSha256` in `Web.config`) shows the register as a deck of five slides: **Summary**, **Money** (in-house against the
