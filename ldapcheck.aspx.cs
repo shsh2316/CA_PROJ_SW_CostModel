@@ -46,7 +46,7 @@ public partial class LdapCheckPage : Page
             string user = LoginModule.CleanLogin(Request.Form["user"] ?? "");
             string password = Request.Form["password"] ?? "";
             UserValue = user ?? "";
-            if (user != null) TryUser(user, password);
+            if (user != null && LdapClient.Configured) TryUser(user, password);
         }
         ResultHtml = html.ToString();
     }
@@ -54,7 +54,9 @@ public partial class LdapCheckPage : Page
     void Settings()
     {
         Open("Settings");
-        Row("LdapApiUrl", LdapClient.Url.Length > 0 ? Code(LdapClient.Url) : Bad("not set"));
+        Row("Web.config", Code(Server.MapPath("~/Web.config")) + " " + Muted("(the settings below are read from this file)"));
+        Row("LdapApiUrl", LdapClient.Url.Length > 0 ? Code(LdapClient.Url)
+            : Bad("not set") + " " + Muted("Add <add key=\"LdapApiUrl\" value=\"https://172.18.23.160/caauth/LDAP_API.asmx\" /> inside <appSettings> of this file. Nothing below can be checked until it is set."));
         Row("Protocol", LdapClient.UseSoap ? "SOAP 1.1 (LdapProtocol = soap, as a Visual Studio service reference)" : "HTTP POST (LdapProtocol = post)");
         Row("LdapApiCertThumbprint", LdapClient.PinnedThumbprint.Length > 0 ? Code(LdapClient.PinnedThumbprint) : Muted("empty: only a certificate Windows trusts is accepted"));
         Row("Proxy", String.Equals(Setting("LdapUseProxy"), "true", StringComparison.OrdinalIgnoreCase) ? "the server's proxy settings (LdapUseProxy = true)" : "direct connection (LdapUseProxy = false)");

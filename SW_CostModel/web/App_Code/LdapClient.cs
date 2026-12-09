@@ -142,7 +142,13 @@ public static class LdapClient
     /// </summary>
     public static string Call(string method, params string[] nameValues)
     {
-        var req = (HttpWebRequest)WebRequest.Create(UseSoap ? ApiUrl : ApiUrl + "/" + method);
+        if (!Configured)
+            throw new ServiceException("not set up", "LdapApiUrl is missing or empty in the appSettings of this site's Web.config.");
+        Uri address;
+        if (!Uri.TryCreate(UseSoap ? ApiUrl : ApiUrl + "/" + method, UriKind.Absolute, out address)
+            || (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp))
+            throw new ServiceException("not set up", "LdapApiUrl in Web.config is not a web address: " + Clip(ApiUrl, 200));
+        var req = (HttpWebRequest)WebRequest.Create(address);
         req.Method = "POST";
         req.Timeout = req.ReadWriteTimeout = TimeoutMs;
         req.AllowAutoRedirect = false;
