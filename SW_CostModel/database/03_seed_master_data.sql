@@ -169,5 +169,5 @@ GO
 
 /* Admins: people sign in with their company user ID (LDAP) and are added to dbo.SwAppUser automatically.
    Admins are the user IDs in AdminUsers (Web.config) or rows with IsAdmin = 1:
-   UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE LoginName = 'userid'; */
+   UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE UserLogin = N'userid'; */
 SET NOEXEC OFF;

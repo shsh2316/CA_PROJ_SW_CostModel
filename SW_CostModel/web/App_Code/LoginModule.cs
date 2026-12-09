@@ -63,6 +63,7 @@ public sealed class LoginModule : IHttpModule
         }
         string path = ctx.Request.AppRelativeCurrentExecutionFilePath ?? "~/";
         if (IsPublic(path)) return;
+        if (path.Equals(LdapCheckPath, StringComparison.OrdinalIgnoreCase) && IsServerItself(ctx.Request)) return;
         Deny(ctx, path);
     }
 
@@ -82,6 +83,15 @@ public sealed class LoginModule : IHttpModule
     {
         "~/SW_CostModel/web/assets/", "~/assets/", "~/Assets/", "~/Content/", "~/Scripts/", "~/Standards/", "~/fonts/"
     };
+
+    /// <summary>The sign-in check page: opens only in a browser on the IIS server itself.</summary>
+    public const string LdapCheckPath = "~/ldapcheck.aspx";
+
+    /// <summary>The request comes from the server itself (not through a proxy that forwards someone else's request).</summary>
+    public static bool IsServerItself(HttpRequest request)
+    {
+        return request.IsLocal && String.IsNullOrEmpty(request.Headers["X-Forwarded-For"]) && String.IsNullOrEmpty(request.Headers["Forwarded"]);
+    }
 
     static void Deny(HttpContext ctx, string path)
     {

@@ -69,6 +69,7 @@
   <ItemGroup>
     <Content Include="Web.config" />
     <Content Include="Default.aspx" />
+    <Content Include="ldapcheck.aspx" />
     <Content Include="SW_CostModel\web\project_registry.aspx" />
     <Content Include="SW_CostModel\web\project_report.aspx" />
     <Content Include="SW_CostModel\web\project_upload.aspx" />
@@ -81,6 +82,10 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Default.aspx.cs">
       <DependentUpon>Default.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ldapcheck.aspx.cs">
+      <DependentUpon>ldapcheck.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
     </Compile>
     <Compile Include="SW_CostModel\web\project_registry.aspx.cs">

@@ -53,9 +53,10 @@ public partial class LoginPage : Page
             LdapClient.Result r = LdapClient.Authenticate(login, password);
             if (r.Outcome == LdapClient.Outcome.Unavailable)
             {
-                // not the person's fault: no failed attempt is counted, and the reason goes to the server's event log, not the page
+                // not the person's fault: no failed attempt is counted. The page shows a short reason; the details go to the event log.
                 Log("Sign-in service not available for '" + login + "': " + r.Detail);
-                MessageHtml = "The sign-in service cannot be reached just now. Try again in a few minutes; if it keeps happening, tell the administrator.";
+                MessageHtml = "The sign-in service cannot be reached just now" + (String.IsNullOrEmpty(r.Reason) ? "" : " (" + HttpUtility.HtmlEncode(r.Reason) + ")")
+                    + ". Try again in a few minutes; if it keeps happening, tell the administrator.";
                 return;
             }
             if (r.Outcome == LdapClient.Outcome.Rejected)

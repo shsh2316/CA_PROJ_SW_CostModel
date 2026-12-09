@@ -201,7 +201,7 @@ GO
       Excel workbooks, and verify entries. Everyone else can register
       projects and value creation and follow their own entries, but sees
       no costs.
-        UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE UserLogin = N'DOMAIN\username';
+        UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE UserLogin = N'userid';
       DisplayName is what other people see in the approval log; change it freely.
    ------------------------------------------------------------------ */
 IF OBJECT_ID('dbo.SwAppUser') IS NULL

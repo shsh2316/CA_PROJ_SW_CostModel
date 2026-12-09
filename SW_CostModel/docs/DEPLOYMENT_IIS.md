@@ -131,8 +131,8 @@ and the API read it:
 ## 6. Sign-in (company LDAP)
 
 `Default.aspx` is the login page (the site root opens it). People sign in with their **company user ID and password**. The site does
-not check passwords itself: `App_Code/LdapClient.cs` posts them to the company LDAP API (`LDAP_API.asmx`, method
-`Authenticate_Ldap_INLINE`), which answers true or false. On success it reads the person's name, SAP ID and e-mail
+not check passwords itself: `App_Code/LdapClient.cs` sends them to the company LDAP API (`LDAP_API.asmx`, method
+`Authenticate_Ldap_INLINE`, called with SOAP like a Visual Studio service reference), which answers true or false. On success it reads the person's name, SAP ID and e-mail
 (`GetUserdata_BE_INLINE`) and keeps them in `dbo.SwAppUser`. The user ID (lower case) is what the register records as submitter and approver.
 
 Settings in `Web.config` `<appSettings>`:
@@ -141,6 +141,8 @@ Settings in `Web.config` `<appSettings>`:
 |---|---|
 | `LdapApiUrl` | Address of the API, without the method: `https://172.18.23.160/caauth/LDAP_API.asmx` |
 | `LdapApiCertThumbprint` | Leave empty when the API's HTTPS certificate is trusted by the IIS server. If it is self-signed or issued to another name, put its SHA-1 thumbprint here (certificate > Details > Thumbprint, without spaces); only that certificate is then accepted. Certificate checks are never switched off. |
+| `LdapProtocol` | `soap` (default; always accepted by an ASMX service). `post` uses the HTTP POST binding, which an ASMX service refuses to remote callers unless it enables it. |
+| `LdapUseProxy` | `false` (default): connect straight to the API. `true`: go through the server's proxy settings. |
 | `LdapTimeoutSeconds` | How long to wait for the API (15) |
 | `AdminUsers` | User IDs that are always admins, comma separated (`rakeshbs`). Others are made admins in the database (below). |
 | `DashboardAdminUsers` | User IDs that may open the Dashboard (`rakeshbs`) |
@@ -148,18 +150,24 @@ Settings in `Web.config` `<appSettings>`:
 | `LoginHours` | How long a sign-in lasts (8) |
 
 Steps on the server:
-1. The IIS server must reach the API: open the firewall from the IIS server to `172.18.23.160` port 443. Test it on the server with
-   `Invoke-WebRequest https://172.18.23.160/caauth/LDAP_API.asmx` in PowerShell (a certificate error here means: set `LdapApiCertThumbprint`).
+1. The IIS server must reach the API: open the firewall from the IIS server to `172.18.23.160` port 443.
+   Then, **in a browser on the IIS server itself**, open `https://localhost/<site>/ldapcheck.aspx` (for this site
+   `https://localhost/CA_Estimator/ldapcheck.aspx`). It checks each step with the settings in `Web.config`: address, port, certificate (with its
+   thumbprint), and the service's answer for a user ID you type (optionally with a password). It opens only from the server; from any other
+   computer it is "not found". If it says the certificate is not trusted (normal when the API is called by IP address), copy the
+   thumbprint it shows into `LdapApiCertThumbprint`, or install the company's root certificate on the server.
 2. Run `database/02_create_tables.sql` again: it adds the `Email` and `SapId` columns to `dbo.SwAppUser`.
 3. More admins: after they have signed in once,
-   `UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE LoginName = 'userid';` (or add them to `AdminUsers`).
+   `UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE UserLogin = N'userid';` (or add them to `AdminUsers`).
 
 Good to know:
 - `LoginModule` checks a signed, encrypted cookie on every request (pages, API and files, except the login page and the files it needs).
   Without it, pages go to the login page and the API answers 401. **Sign out** is in the page menu. Cookies from the old shared-password
   sign-in are no longer accepted, so everyone signs in again once.
-- After 5 wrong passwords an address is locked out for 5 minutes. When the API cannot be reached the page says so and it does not count as
-  a wrong password; the reason is written to the Windows Application event log.
+- After 5 wrong passwords an address is locked out for 5 minutes. When the API cannot be reached the page says so with a short reason in brackets
+  (for example "certificate not trusted", "cannot connect", "no answer in time", "HTTP 500") and it does not count as a wrong password. The
+  full reason is in the Windows event log: Event Viewer > Windows Logs > Application, source "ASP.NET 4.0.30319.0", event 1309, text
+  "Central Automation estimator sign-in".
 - Passwords are never stored or logged by the site. They cross the network to IIS and from IIS to the API: use **HTTPS** on the site. The
   cookie is encrypted with the machine key; on a web farm give every server the same `<machineKey>`.
 - Entries registered before LDAP sign-in carry the name that was typed at the old login page, so their submitters cannot edit them under their
@@ -204,10 +212,10 @@ Good to know:
 | Configuration error naming `Microsoft.CodeDom.Providers.DotNetCompilerPlatform` | `bin\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll` or the `bin\roslyn` folder was not copied: publish again and copy the whole output |
 | Remote PC: generic "Runtime Error" page; on the server itself: "Could not load file or assembly 'CA_PROJECT_COSTING_MODEL'" | `bin\CA_PROJECT_COSTING_MODEL.dll` is not on the server (the site was copied as source, or `bin` was not copied). Build in Release, Build > Publish > Folder, copy the whole output including `bin`, keep the server's `Web.config`, recycle the pool. Details of an error show only on the server's own browser (`customErrors` is `RemoteOnly`): leave it so |
 | "Could not load type 'LoginPage'" / `LoginModule` not found | the project items of step 4.2 are not part of the project, so they were not compiled into `bin` |
-| Login page has no styling | `Content\bootstrap.min.css` is missing (step 4.1): check the folder is in the site root; the browser's developer tools (F12 > Network) show the 404 |
+| Login page has no styling; the console says "Refused to apply style ... MIME type ('text/html')" | `Content\bootstrap.min.css` and `Content\font-awesome.min.css` are not in the site folder (step 4.1), so IIS answers with its HTML "not found" page. Copy `Content` and `fonts` into the site folder (for example `C:\inetpub\...\CA_Estimator\Content`), then open `https://yourserver/CA_Estimator/Content/bootstrap.min.css` directly: it must show CSS text |
 | Icons are empty squares | Font Awesome's `fonts` folder is missing next to `Content` |
 | The login page keeps coming back | cookies blocked for the site, or the server clock is far off |
-| "The sign-in service cannot be reached" | the IIS server cannot reach `LdapApiUrl` (firewall, address) or does not trust its certificate (set `LdapApiCertThumbprint`); the event log has the reason |
+| "The sign-in service cannot be reached (…)" | the reason in brackets says which: **certificate not trusted** (set `LdapApiCertThumbprint` to the thumbprint `ldapcheck.aspx` shows), **cannot connect** / **no answer in time** (firewall from the IIS server to the API's port 443, or the address), **HTTP 500** / **service error** (the API itself; with `LdapProtocol` `post` the API may refuse that protocol: use `soap`). Open `ldapcheck.aspx` on the server for the details |
 | "The user ID or password is not correct" | the LDAP API said false: check the user ID and password in another company application |
 | "Too many wrong passwords" | 5 wrong passwords from that address: wait 5 minutes |
 | The site opens with no login at all | the application pool is in Classic mode: use Integrated |
@@ -242,8 +250,8 @@ Current Edge, Chrome or Firefox 126 or later. Internet Explorer is not supported
    `App_Code/CapacityRepository.cs`). The check stays off until an admin enters the number of employees in Masters > Manpower > Team capacity.
    **v10 Dashboard administrator**: the Dashboard opens only for the user IDs in `DashboardAdminUsers` in `Web.config` (comma separated);
    everyone else does not see the link or the page.
-   **v10 LDAP sign-in**: section 6. Copy `Default.aspx`, `Default.aspx.cs`, `App_Code/LdapClient.cs`, `LoginModule.cs` and `CurrentUser.cs`; add the
-   `LdapApiUrl`, `LdapApiCertThumbprint`, `LdapTimeoutSeconds`, `AdminUsers` and `DashboardAdminUsers` keys to the server's `Web.config` and remove
+   **v10 LDAP sign-in**: section 6. Copy `Default.aspx`, `Default.aspx.cs`, `ldapcheck.aspx`, `ldapcheck.aspx.cs`, `App_Code/LdapClient.cs`, `LoginModule.cs` and `CurrentUser.cs`; add the
+   `LdapApiUrl`, `LdapProtocol`, `LdapUseProxy`, `LdapApiCertThumbprint`, `LdapTimeoutSeconds`, `AdminUsers` and `DashboardAdminUsers` keys to the server's `Web.config` and remove
    the old `LoginPasswordSha256`, `DashboardAdminUser` and `DashboardAdminPasswordSha256`; run `02_create_tables.sql`.
    **v10 visual slides**: copy `assets/img` (the header photos), `assets/js/dashboard-visual.js` and `assets/css/dashboard-visual.css`. No database change:
    the slides are worked out from the register (the benefits come from each entry's saved estimate).
