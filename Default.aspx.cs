@@ -1,11 +1,13 @@
 using System;
 using System.IO;
 using System.Web;
+using System.Web.Management;
 using System.Web.UI;
 
 /// <summary>
-/// The login page (Default.aspx). Any user name, one shared password (see LoginModule). Errors are shown on the page,
-/// not in an alert box. ?logout=1 signs out. After signing in the person goes back to the page they asked for.
+/// The login page (Default.aspx). Each person signs in with their company user ID and password, checked by the LDAP web service
+/// (LdapClient); their name, email and SAP ID come from the same service. Errors are shown on the page, not in an alert box.
+/// ?logout=1 signs out. After signing in the person goes back to the page they asked for.
 /// The page has no server controls, so it needs no designer file.
 /// </summary>
 public partial class LoginPage : Page
@@ -40,27 +42,41 @@ public partial class LoginPage : Page
                 MessageHtml = "Too many wrong passwords. Try again in " + wait + (wait == 1 ? " minute." : " minutes.");
                 return;
             }
-            string user = Request.Form["user"] ?? "";
-            // The dashboard administrator's name is reserved: it signs in only with its own password, never with the shared one.
-            bool admin = LoginModule.IsDashboardAdminName(user);
-            if (admin ? LoginModule.CheckDashboardAdminPassword(Request.Form["password"]) : LoginModule.CheckPassword(Request.Form["password"]))
+            string user = (Request.Form["user"] ?? "").Trim(), password = Request.Form["password"] ?? "";
+            string login = LoginModule.CleanLogin(user);
+            UserValue = user.Length > 100 ? user.Substring(0, 100) : user;
+            if (login == null || password.Length == 0)
             {
-                LoginModule.RegisterSuccess(address);
-                LoginModule.SignIn(Context, user, admin);
-                Response.Redirect(ReturnTarget(), false);
-                Context.ApplicationInstance.CompleteRequest();
+                MessageHtml = "Enter your user ID and password.";
                 return;
             }
-            LoginModule.RegisterFailure(address);
-            UserValue = user.Length > 100 ? user.Substring(0, 100) : user;
-            MessageHtml = "Incorrect password.";
+            LdapClient.Result r = LdapClient.Authenticate(login, password);
+            if (r.Outcome == LdapClient.Outcome.Unavailable)
+            {
+                // not the person's fault: no failed attempt is counted, and the reason goes to the server's event log, not the page
+                Log("Sign-in service not available for '" + login + "': " + r.Detail);
+                MessageHtml = "The sign-in service cannot be reached just now. Try again in a few minutes; if it keeps happening, tell the administrator.";
+                return;
+            }
+            if (r.Outcome == LdapClient.Outcome.Rejected)
+            {
+                LoginModule.RegisterFailure(address);
+                MessageHtml = "The user ID or password is not correct.";
+                return;
+            }
+            LoginModule.RegisterSuccess(address);
+            try { CurrentUser.Record(login, LdapClient.GetUser(login)); }
+            catch (Exception ex) { Log("Could not record the details of '" + login + "': " + ex.Message); }   // the sign-in still counts
+            LoginModule.SignIn(Context, login);
+            Response.Redirect(ReturnTarget(), false);
+            Context.ApplicationInstance.CompleteRequest();
             return;
         }
 
         // Sent here by the Dashboard: it needs the administrator's sign-in, so do not go straight back.
         if (Request.QueryString["admin"] == "1" && !LoginModule.IsDashboardAdmin(Context))
         {
-            MessageHtml = "The Dashboard is for the administrator. Sign in with the administrator's user name and password.";
+            MessageHtml = "The Dashboard is only for its administrators. Sign in with a user ID that has access to it.";
             return;
         }
 
@@ -92,4 +108,22 @@ public partial class LoginPage : Page
             if (c < 0x20 || c == 0x7f || c == '\\') return false;
         return true;
     }
+
+    /// <summary>Writes to the Windows Application event log through ASP.NET health monitoring.</summary>
+    static void Log(string message)
+    {
+#if !__MonoCS__
+        try { new LoginEvent(message).Raise(); }
+        catch (Exception) { }
+#endif
+    }
+
+#if !__MonoCS__
+    // Not in Mono, which is only used for testing off Windows.
+    class LoginEvent : WebErrorEvent
+    {
+        public LoginEvent(string message)
+            : base("Central Automation estimator sign-in: " + message, "LoginPage", WebEventCodes.WebExtendedBase + 2, new InvalidOperationException(message)) { }
+    }
+#endif
 }

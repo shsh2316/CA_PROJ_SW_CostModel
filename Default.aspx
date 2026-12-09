@@ -25,8 +25,8 @@
                     </div>
 
                     <div class="text-start mb-3">
-                        <label class="form-label text-secondary fw-bolder" for="txtUser"><span class="fa fa-user"></span> Username</label>
-                        <input type="text" name="user" id="txtUser" class="form-control" placeholder="Your name" maxlength="100" autocomplete="username" value="<%: UserValue %>">
+                        <label class="form-label text-secondary fw-bolder" for="txtUser"><span class="fa fa-user"></span> User ID</label>
+                        <input type="text" name="user" id="txtUser" class="form-control" placeholder="Your company user ID" maxlength="100" autocomplete="username" value="<%: UserValue %>">
                     </div>
 
                     <div class="text-start mb-3">

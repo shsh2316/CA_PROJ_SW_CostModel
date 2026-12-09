@@ -9,7 +9,7 @@ An offline ASP.NET Web Forms site (IIS, .NET 4.8, SQL Server) for Central Automa
 
 | Page | Purpose |
 |---|---|
-| `Default.aspx` | Login (any name, one shared password) |
+| `Default.aspx` | Login (company user ID and password, checked by the LDAP API) |
 | `project_registry.aspx` | The estimator: Masters, Registration (step-by-step estimate), Approval (verify, send back, recalculate), Print (quotation) |
 | `project_upload.aspx` | Excel upload: template, one row per project, cost check, submit |
 | `project_report.aspx` | Report: filters, CSV, project detail with history, PDF of each estimate |
@@ -25,7 +25,7 @@ About 4,400 lines of C# and JavaScript, 7 SQL scripts, documentation in `docs/`.
 | Area | State | Notes |
 |---|---|---|
 | Offline and security headers | Good | All libraries local; strict Content-Security-Policy, no inline script, nosniff, frame and referrer headers |
-| Identity and access | **Act** | One shared password: no individual identity, so "only the submitter edits" and "another admin verifies" cannot be enforced; unsalted SHA-256 of a short password in `Web.config` |
+| Identity and access | Done | Sign-in through the company LDAP API: each person has their own user ID, so "only the submitter edits" and "another admin verifies" are enforced (`AllowSelfVerification` false) |
 | Performance | Watch (improved in v10) | Every estimator open still loads every saved estimate (about 4 KB each, 0.4 to 0.8 MB today, growing); static files are re-checked on every visit |
 | Data and audit | Watch | History for submit, reply, send back, verify, recalculate; deleting an entry deletes its history; verified figures can now change through recalculation (logged) |
 | Code structure | Watch | `estimator.js` is one 1,700-line file (calculation, screens, Excel, API); one shared database connection serialises requests |
@@ -56,14 +56,14 @@ About 4,400 lines of C# and JavaScript, 7 SQL scripts, documentation in `docs/`.
    **Headings**: ready-made or own heading and subheading per visual slide, with `{words}` filled in from the register. The project list is paged (14 a page) so every page fits a slide and a picture.
 
 Deploy: run `02_create_tables.sql` again (adds StartDate / EndDate) and then `08_project_dates.sql` **before** copying the new files; rebuild and publish (C# files changed);
-copy `Web.config` changes into the server's own `Web.config` (keep its connection string and password hash); hard-refresh the browser.
+copy `Web.config` changes into the server's own `Web.config` (keep its connection string and LDAP settings); hard-refresh the browser.
 
 ## Recommendations
 
 ### Now (days)
 | # | What | Why | Effort |
 |---|---|---|---|
-| 1 | Turn on HTTPS and change the shared password to a long one | The password crosses the network in clear text without HTTPS | Small (IIS binding) |
+| 1 | Turn on HTTPS | Company passwords cross the network in clear text without HTTPS | Small (IIS binding) |
 | 2 | Install "Dynamic Content Compression" on the server | Makes v10's compression work for the API | Small |
 | 3 | Put the browser tests into the repository (`tests/`) and run them before each release | They caught every regression in these changes; today they live outside the project | Small |
 | 4 | Keep a nightly database backup and test a restore | Verified figures and history live only in SQL Server | Small |

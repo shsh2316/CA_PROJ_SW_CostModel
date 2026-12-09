@@ -1,27 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.Configuration;
-using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Web;
 using System.Web.Security;
 
 /// <summary>
-/// The site's one shared login, checked on every request.
-/// Default.aspx is the login page: any user name, one password (appSettings LoginPasswordSha256 holds its SHA-256,
-/// so the password itself is not stored). A correct password sets a signed and encrypted cookie (machine key);
-/// this module reads the cookie on each request. Without it, pages redirect to the login page and the API answers
-/// 401 with JSON. Whoever signs in is an admin (see CurrentUser).
-/// One more role: the dashboard administrator (appSettings DashboardAdminUser, with its own password, DashboardAdminPasswordSha256).
-/// Only that sign-in opens the Dashboard; the name is reserved, so the shared password does not open it.
-/// The cookie holds only the typed name, the role and an expiry time. Use HTTPS so the password and cookie are not readable on the network.
+/// The site's sign-in, checked on every request.
+/// Default.aspx is the login page: each person signs in with their company user ID and password, checked by the LDAP web
+/// service (LdapClient). A correct sign-in sets a signed and encrypted cookie (machine key) holding the user ID and an expiry
+/// time; this module reads it on each request. Without it, pages redirect to the login page and the API answers 401 with JSON.
+/// Admins are the users marked IsAdmin in dbo.SwAppUser, plus appSettings AdminUsers (see CurrentUser). The Dashboard opens for
+/// the user IDs in appSettings DashboardAdminUsers. Use HTTPS so the password and cookie are not readable on the network.
 /// </summary>
 public sealed class LoginModule : IHttpModule
 {
     public const string AuthType = "CA-Login";
     const string CookieName = "CA_LOGIN";
     const string Purpose = "CA_LOGIN v2";
+    const string TicketVersion = "v4";   // v4 = LDAP sign-in; cookies from the earlier shared-password sign-in (v2, v3) are no longer accepted
     public const string LoginPath = "~/Default.aspx";
     public const string DashboardRole = "dashboard";
 
@@ -57,11 +55,10 @@ public sealed class LoginModule : IHttpModule
     static void OnAuthenticateRequest(object sender, EventArgs e)
     {
         HttpContext ctx = ((HttpApplication)sender).Context;
-        bool dashboardAdmin;
-        string user = ReadCookie(ctx.Request, out dashboardAdmin);
+        string user = ReadCookie(ctx.Request);
         if (user != null)
         {
-            ctx.User = new GenericPrincipal(new GenericIdentity(user, AuthType), dashboardAdmin ? new[] { DashboardRole } : new string[0]);
+            ctx.User = new GenericPrincipal(new GenericIdentity(user, AuthType), IsDashboardAdminName(user) ? new[] { DashboardRole } : new string[0]);
             return;
         }
         string path = ctx.Request.AppRelativeCurrentExecutionFilePath ?? "~/";
@@ -104,53 +101,40 @@ public sealed class LoginModule : IHttpModule
         ctx.ApplicationInstance.CompleteRequest();
     }
 
-    /* ---------- password ---------- */
+    /* ---------- who may do what (appSettings lists) ---------- */
 
-    /// <summary>True when the password matches appSettings LoginPasswordSha256. Not configured: nobody gets in.</summary>
-    public static bool CheckPassword(string password)
+    /// <summary>True when the user ID is in a comma- or semicolon-separated list in appSettings (any case).</summary>
+    static bool Listed(string key, string userId)
     {
-        return Matches(password, Setting("LoginPasswordSha256"));
+        string id = CleanLogin(userId);
+        if (id == null) return false;
+        foreach (string x in Setting(key).Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            if (String.Equals(x.Trim(), id, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
-    /// <summary>The dashboard administrator's user name (appSettings DashboardAdminUser), or "" when there is none.</summary>
-    public static string DashboardAdminUser { get { return Setting("DashboardAdminUser"); } }
+    /// <summary>appSettings AdminUsers: user IDs that are always admins (the first admin; more are marked in dbo.SwAppUser).</summary>
+    public static bool IsConfiguredAdmin(string userId) { return Listed("AdminUsers", userId); }
 
-    /// <summary>True when the name typed at the login page is the dashboard administrator's (any case, spaces trimmed).</summary>
-    public static bool IsDashboardAdminName(string name)
-    {
-        string admin = DashboardAdminUser;
-        return admin.Length > 0 && String.Equals(CleanName(name), admin, StringComparison.OrdinalIgnoreCase);
-    }
+    /// <summary>appSettings DashboardAdminUsers: user IDs that may open the Dashboard.</summary>
+    public static bool IsDashboardAdminName(string userId) { return Listed("DashboardAdminUsers", userId); }
 
-    /// <summary>True when the password matches appSettings DashboardAdminPasswordSha256. Not configured: nobody is the administrator.</summary>
-    public static bool CheckDashboardAdminPassword(string password)
-    {
-        return DashboardAdminUser.Length > 0 && Matches(password, Setting("DashboardAdminPasswordSha256"));
-    }
-
-    /// <summary>True when this request is signed in as the dashboard administrator.</summary>
+    /// <summary>True when this request is signed in as one of the dashboard administrators.</summary>
     public static bool IsDashboardAdmin(HttpContext ctx)
     {
         return ctx != null && ctx.User != null && ctx.User.Identity != null && ctx.User.Identity.IsAuthenticated &&
             ctx.User.Identity.AuthenticationType == AuthType && ctx.User.IsInRole(DashboardRole);
     }
 
-    static bool Matches(string password, string expected)
+    /// <summary>A user ID as stored: trimmed, lower case, only letters, digits and . _ - @ (at most 100); null when nothing is left.</summary>
+    public static string CleanLogin(string userId)
     {
-        expected = (expected ?? "").ToLowerInvariant();
-        if (expected.Length == 0 || password == null) return false;
-        string hash;
-        using (SHA256 sha = SHA256.Create())
-            hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(password))).Replace("-", "").ToLowerInvariant();
-        return FixedTimeEquals(Encoding.ASCII.GetBytes(hash), Encoding.ASCII.GetBytes(expected));
-    }
-
-    static bool FixedTimeEquals(byte[] a, byte[] b)
-    {
-        int diff = a.Length ^ b.Length;
-        for (int i = 0; i < Math.Max(a.Length, b.Length); i++)
-            diff |= (i < a.Length ? a[i] : 0) ^ (i < b.Length ? b[i] : 0);
-        return diff == 0;
+        var sb = new StringBuilder();
+        foreach (char c in (userId ?? "").Trim().ToLowerInvariant())
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' || c == '@') sb.Append(c);
+        string s = sb.ToString();
+        if (s.Length > 100) s = s.Substring(0, 100);
+        return s.Length == 0 ? null : s;
     }
 
     /* ---------- failed sign-ins: lock an address out for a while ---------- */
@@ -203,19 +187,12 @@ public sealed class LoginModule : IHttpModule
 
     /* ---------- cookie ---------- */
 
-    /// <summary>The first characters of the configured password hash: a sign-in made with an older password stops working when the password changes.</summary>
-    static string PasswordTag(bool dashboardAdmin)
+    /// <summary>Signs the person in under their user ID, after the LDAP service accepted their password.</summary>
+    public static void SignIn(HttpContext ctx, string userId)
     {
-        string h = Setting(dashboardAdmin ? "DashboardAdminPasswordSha256" : "LoginPasswordSha256").ToLowerInvariant();
-        return h.Length > 12 ? h.Substring(0, 12) : h;
-    }
-
-    /// <summary>Signs the person in: any name is accepted, it is only recorded as who submitted and approved entries.
-    /// dashboardAdmin: signed in with the dashboard administrator's name and password.</summary>
-    public static void SignIn(HttpContext ctx, string name, bool dashboardAdmin)
-    {
-        name = CleanName(name);
-        string ticket = "v3|" + DateTime.UtcNow.AddHours(SessionHours).Ticks + "|" + PasswordTag(dashboardAdmin) + "|" + (dashboardAdmin ? "a" : "u") + "|" + name;
+        string login = CleanLogin(userId);
+        if (login == null) throw new ArgumentException("No user ID.");
+        string ticket = TicketVersion + "|" + DateTime.UtcNow.AddHours(SessionHours).Ticks + "|" + login;
         byte[] protectedBytes = MachineKey.Protect(Encoding.UTF8.GetBytes(ticket), Purpose);
         var cookie = new HttpCookie(CookieName, HttpServerUtility.UrlTokenEncode(protectedBytes))
         {
@@ -235,43 +212,25 @@ public sealed class LoginModule : IHttpModule
         ctx.Response.Cookies.Add(cookie);
     }
 
-    /// <summary>The signed-in name from the cookie, or null when there is no valid, unexpired cookie; dashboardAdmin: signed in as the dashboard administrator.</summary>
-    static string ReadCookie(HttpRequest request, out bool dashboardAdmin)
+    /// <summary>The signed-in user ID from the cookie, or null when there is no valid, unexpired cookie.</summary>
+    static string ReadCookie(HttpRequest request)
     {
-        dashboardAdmin = false;
         HttpCookie cookie = request.Cookies[CookieName];
         if (cookie == null || String.IsNullOrEmpty(cookie.Value)) return null;
         try
         {
             byte[] bytes = MachineKey.Unprotect(HttpServerUtility.UrlTokenDecode(cookie.Value), Purpose);
             if (bytes == null) return null;
-            // v3|expires|password tag|role (a = dashboard administrator, u = everyone else)|name; an older v2 cookie has no role
-            string[] parts = Encoding.UTF8.GetString(bytes).Split(new[] { '|' }, 5);
+            // v4|expires|user ID
+            string[] parts = Encoding.UTF8.GetString(bytes).Split(new[] { '|' }, 3);
             long expires;
-            bool v3 = parts.Length == 5 && parts[0] == "v3", v2 = parts.Length >= 4 && parts[0] == "v2";
-            if ((!v3 && !v2) || !Int64.TryParse(parts[1], out expires)) return null;
+            if (parts.Length != 3 || parts[0] != TicketVersion || !Int64.TryParse(parts[1], out expires)) return null;
             if (expires < DateTime.UtcNow.Ticks) return null;
-            bool admin = v3 && parts[3] == "a";
-            string name = CleanName(v3 ? parts[4] : String.Join("|", parts, 3, parts.Length - 3));
-            if (!String.Equals(parts[2], PasswordTag(admin), StringComparison.Ordinal)) return null;   // the password was changed since
-            if (admin != IsDashboardAdminName(name)) return null;   // the administrator's name was changed since, or a reserved name without its password
-            dashboardAdmin = admin;
-            return name;
+            return CleanLogin(parts[2]);
         }
         catch (Exception)
         {
             return null;   // not ours, tampered with, or from before the machine key changed
         }
-    }
-
-    /// <summary>Trimmed, no control characters, at most 100 characters; empty becomes "User".</summary>
-    public static string CleanName(string name)
-    {
-        var sb = new StringBuilder();
-        foreach (char c in name ?? "")
-            if (!Char.IsControl(c) && c != '|') sb.Append(c);
-        string s = sb.ToString().Trim();
-        if (s.Length > 100) s = s.Substring(0, 100).Trim();
-        return s.Length == 0 ? "User" : s;
     }
 }

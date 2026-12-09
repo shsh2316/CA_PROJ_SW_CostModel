@@ -3,8 +3,8 @@
    06. Check that everything is in place
 
    Run after 01, 02 and 03. Safe to run again.
-   The site has one shared password and everyone who signs in is an admin, so there
-   is nobody to set up here. Run this after the first sign-in: it lists the users
+   People sign in with their company user ID (LDAP). Admins are the user IDs in
+   AdminUsers (Web.config) or rows with IsAdmin = 1 in dbo.SwAppUser. Run this after the first sign-in: it lists the users
    the site has registered, and checks the masters, the pool account's rights and
    the register.
    ================================================================== */

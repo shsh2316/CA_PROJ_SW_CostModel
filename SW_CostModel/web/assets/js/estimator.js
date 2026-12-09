@@ -1035,7 +1035,7 @@ function onMasterChange(force){
 
 /* ================= server API, users, register ================= */
 /* api/estimator.ashx keeps the masters and the register in SQL Server and knows who is
-   signed in (the shared login). Only admins receive prices and costs. Without
+   signed in (company user ID, LDAP sign-in). Only admins receive prices and costs. Without
    the server (page opened as a file, server or database down) the page works as a calculator
    for whoever opens it: masters and the current estimate stay in this browser. */
 var API='api/estimator.ashx';

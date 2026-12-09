@@ -167,6 +167,7 @@ VALUES ('manhours', N'Man-hours saved',                      N'hours',  500,   1
        ('other',    N'Other benefit',                        N'INR',    1,     8);
 GO
 
-/* Admins: the site has one shared password and everyone who signs in is an admin, so there is nobody to set up here.
-   People are added to dbo.SwAppUser automatically under the name they type at the login page. */
+/* Admins: people sign in with their company user ID (LDAP) and are added to dbo.SwAppUser automatically.
+   Admins are the user IDs in AdminUsers (Web.config) or rows with IsAdmin = 1:
+   UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE LoginName = 'userid'; */
 SET NOEXEC OFF;

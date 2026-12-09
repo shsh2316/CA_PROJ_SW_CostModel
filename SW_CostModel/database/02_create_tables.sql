@@ -207,12 +207,18 @@ GO
 IF OBJECT_ID('dbo.SwAppUser') IS NULL
 CREATE TABLE dbo.SwAppUser
 (
-    UserLogin       NVARCHAR(200) NOT NULL CONSTRAINT PK_SwAppUser PRIMARY KEY,   -- DOMAIN\username
-    DisplayName     NVARCHAR(200) NOT NULL,
+    UserLogin       NVARCHAR(200) NOT NULL CONSTRAINT PK_SwAppUser PRIMARY KEY,   -- company user ID (LDAP sign-in), lower case
+    DisplayName     NVARCHAR(200) NOT NULL,                                       -- full name from the LDAP service
+    Email           NVARCHAR(200) NULL,
+    SapId           NVARCHAR(50)  NULL,
     IsAdmin         BIT           NOT NULL CONSTRAINT DF_SwAppUser_Admin DEFAULT 0,
     FirstSeenAt     DATETIME2(0)  NOT NULL CONSTRAINT DF_SwAppUser_First DEFAULT SYSUTCDATETIME(),
     LastSeenAt      DATETIME2(0)  NOT NULL CONSTRAINT DF_SwAppUser_Last  DEFAULT SYSUTCDATETIME()
 );
+GO
+/* Upgrade: name details from the LDAP sign-in (safe to run again) */
+IF COL_LENGTH('dbo.SwAppUser', 'Email') IS NULL ALTER TABLE dbo.SwAppUser ADD Email NVARCHAR(200) NULL;
+IF COL_LENGTH('dbo.SwAppUser', 'SapId') IS NULL ALTER TABLE dbo.SwAppUser ADD SapId NVARCHAR(50) NULL;
 GO
 /* Upgrade: the first IIS version called this column IsMasterEditor */
 IF COL_LENGTH('dbo.SwAppUser', 'IsAdmin') IS NULL AND COL_LENGTH('dbo.SwAppUser', 'IsMasterEditor') IS NOT NULL

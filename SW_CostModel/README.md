@@ -46,7 +46,7 @@ SW_CostModel/
 2. Copy `Content`, `Scripts`, `Standards`, `fonts` into the project root, build and publish from Visual Studio,
    create an IIS site on a .NET 4 Integrated application pool: Anonymous enabled, Windows Authentication off.
 3. Set `CCCConString` in `Web.config` on the server.
-4. Open the site: the login page takes any name and the password set in `Web.config`.
+4. Set `LdapApiUrl` (the company LDAP sign-in API) and `AdminUsers` in `Web.config`, then sign in with your company user ID and password.
 
 Full steps and troubleshooting: [docs/DEPLOYMENT_IIS.md](docs/DEPLOYMENT_IIS.md).
 
@@ -55,16 +55,18 @@ Full steps and troubleshooting: [docs/DEPLOYMENT_IIS.md](docs/DEPLOYMENT_IIS.md)
 - The estimator calls `api/estimator.ashx`. The API reads the masters from the master tables, stores each submitted estimate in
   `dbo.SwProjectRegister` (with the full estimate as JSON, so it can be reopened and printed later), and the approval history in
   `dbo.SwProjectLog`. All database access goes through `dbClassSql`.
-- One shared password (login page `Default.aspx`, checked by `LoginModule`); anyone who signs in is an admin.
+- Sign-in with the company user ID and password (login page `Default.aspx`, checked against the company LDAP API by `LdapClient`;
+  `LoginModule` keeps the session). Admins are listed in `dbo.SwAppUser` (IsAdmin) or in `AdminUsers` in `Web.config`.
 - Nothing is loaded from the internet: fonts, scripts, styles and the login page's libraries are files on the server.
 - The layout is fluid, from a phone to a 2560px monitor. The quotation prints on A4.
 
 ## Who sees what
 
-Everyone who signs in is an admin: costs, rates, loadings, ROI and payback; Approval for everyone's entries; verify or send back an entry
-(including their own: `AllowSelfVerification`); Masters, Excel upload, Print / quotation, and the report. The name typed at the login page is
-recorded as who submitted and approved. The server still withholds costs from a non-admin account, which matters if the site is later
-changed to per-user sign-in.
+Everyone signs in with their own company user ID and password (checked by the company LDAP API); the user ID is recorded as who
+submitted and approved, with the name and e-mail the API returns. **Admins** (IsAdmin in `dbo.SwAppUser`, or listed in `AdminUsers`):
+costs, rates, loadings, ROI and payback; Approval for everyone's entries; verify or send back an entry (not their own unless
+`AllowSelfVerification` is true); Masters, Excel upload, Print / quotation, and the report. **Everyone else** registers and edits their own
+entries and sees them without cost figures (the server withholds costs).
 
 ## Changing the masters
 
@@ -100,7 +102,7 @@ until the number of employees is entered.
 
 ## Dashboard
 
-**Dashboard** in the menu (`project_dashboard.aspx`, only for the dashboard administrator: `DashboardAdminUser` with its own password, `DashboardAdminPasswordSha256` in `Web.config`) shows the register as a deck of five slides: **Summary**, **Money** (in-house against the
+**Dashboard** in the menu (`project_dashboard.aspx`, only for the dashboard administrators listed in `DashboardAdminUsers` in `Web.config`) shows the register as a deck of five slides: **Summary**, **Money** (in-house against the
 software-company benchmark by financial year, project type and department), **Effort / FTE** (1 FTE = 2,740 hours), **Value** (value a year, return and
 payback) and the **project list** with a PDF of each estimate.
 

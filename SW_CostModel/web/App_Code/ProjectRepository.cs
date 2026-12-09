@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 /// The project register and its approval workflow (dbo.SwProjectRegister, dbo.SwProjectLog).
 /// The rules the page shows are enforced here too:
 ///   - anyone signed in can submit; resubmitting updates your own entry until it is verified
-///   - only admins verify or send back, and never their own entry (unless the site has a single shared login: AllowSelfVerification); one verification is final
+///   - only admins verify or send back, and never their own entry (unless AllowSelfVerification is true); one verification is final
 ///   - only the submitter can edit or delete, and never after verification
 ///   - people who are not admins see only their own entries, without any cost figures;
 ///     what they submit is stored without costs and an admin costs it when verifying

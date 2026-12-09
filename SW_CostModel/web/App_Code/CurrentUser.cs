@@ -4,10 +4,10 @@ using System.Security.Principal;
 using System.Web;
 
 /// <summary>
-/// The person calling the API: the shared login checked by LoginModule (or, if the site is changed to use
-/// Windows authentication, the Windows user).
-/// Each person is added to dbo.SwAppUser on first use; set IsAdmin = 1 there to let
-/// them see costs, change masters, upload Excel workbooks and verify entries.
+/// The person calling the API: the user ID signed in through LDAP and checked by LoginModule.
+/// Each person is added to dbo.SwAppUser on first use (with the name, email and SAP ID the LDAP service gives, see Record);
+/// set IsAdmin = 1 there to let them see costs, change masters, upload Excel workbooks and verify entries.
+/// The user IDs in appSettings AdminUsers are always admins, so the first admin can sign in before anyone is marked.
 /// </summary>
 public sealed class CurrentUser
 {
@@ -45,15 +45,28 @@ public sealed class CurrentUser
             u.DisplayName = Db.Str(r, "DisplayName") ?? u.DisplayName;
             u.IsAdmin = r["IsAdmin"] != DBNull.Value && Convert.ToBoolean(r["IsAdmin"]);
         }
-        if (p.Identity.AuthenticationType == LoginModule.AuthType)
-        {
-            // The one shared login is the admin: there are no other people or roles.
-            u.IsAdmin = true;
-            u.CanSelfVerify = LoginModule.AllowSelfVerification;
-            u.IsDashboardAdmin = p.IsInRole(LoginModule.DashboardRole);
-        }
+        if (LoginModule.IsConfiguredAdmin(u.Login)) u.IsAdmin = true;
+        u.CanSelfVerify = LoginModule.AllowSelfVerification;
+        u.IsDashboardAdmin = p.Identity.AuthenticationType == LoginModule.AuthType && p.IsInRole(LoginModule.DashboardRole);
         return u;
     }
+
+    /// <summary>Keeps a person's name, email and SAP ID from the LDAP service in dbo.SwAppUser at each sign-in (info may be null).</summary>
+    public static void Record(string login, LdapClient.UserInfo info)
+    {
+        string name = info != null && !String.IsNullOrWhiteSpace(info.FullName) ? info.FullName.Trim() : null;
+        if (name != null && name.Length > 200) name = name.Substring(0, 200);
+        string email = info != null && !String.IsNullOrWhiteSpace(info.Email) ? Clip(info.Email, 200) : null;
+        string sap = info != null && !String.IsNullOrWhiteSpace(info.SapId) ? Clip(info.SapId, 50) : null;
+        new Db.Batch()
+            .Add("MERGE dbo.SwAppUser WITH (HOLDLOCK) AS t USING (SELECT @u AS UserLogin) AS s ON t.UserLogin = s.UserLogin " +
+                 "WHEN MATCHED THEN UPDATE SET DisplayName = COALESCE(@n, t.DisplayName), Email = COALESCE(@e, t.Email), SapId = COALESCE(@sap, t.SapId), LastSeenAt = SYSUTCDATETIME() " +
+                 "WHEN NOT MATCHED THEN INSERT (UserLogin, DisplayName, Email, SapId) VALUES (@u, COALESCE(@n, @u), @e, @sap);",
+                 "@u", login, "@n", name, "@e", email, "@sap", sap)
+            .Commit(503, "database_unavailable", "Your details could not be saved.");
+    }
+
+    static string Clip(string s, int n) { s = s.Trim(); return s.Length > n ? s.Substring(0, n) : s; }
 
     /// <summary>DOMAIN\jdoe -> jdoe</summary>
     public static string ShortName(string login)

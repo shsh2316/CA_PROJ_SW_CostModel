@@ -128,31 +128,49 @@ and the API read it:
   plain text: `%windir%\Microsoft.NET\Framework64\v4.0.30319\aspnet_regiis -pef "connectionStrings" "C:\inetpub\CentralAutomationEstimator"`.
 - A Visual Studio **Publish** copies your development `Web.config`: check this entry on the server after each publish.
 
-## 6. Sign-in
+## 6. Sign-in (company LDAP)
 
-`Default.aspx` is the login page (the site root opens it). It takes **any user name** and one shared **password**. The name is only recorded
-as who submitted and approved entries; whoever signs in is an admin (costs, masters, Excel upload, Print, verification, including
-entries they submitted themselves: `AllowSelfVerification` in `Web.config`).
+`Default.aspx` is the login page (the site root opens it). People sign in with their **company user ID and password**. The site does
+not check passwords itself: `App_Code/LdapClient.cs` posts them to the company LDAP API (`LDAP_API.asmx`, method
+`Authenticate_Ldap_INLINE`), which answers true or false. On success it reads the person's name, SAP ID and e-mail
+(`GetUserdata_BE_INLINE`) and keeps them in `dbo.SwAppUser`. The user ID (lower case) is what the register records as submitter and approver.
 
+Settings in `Web.config` `<appSettings>`:
+
+| Key | What it is |
+|---|---|
+| `LdapApiUrl` | Address of the API, without the method: `https://172.18.23.160/caauth/LDAP_API.asmx` |
+| `LdapApiCertThumbprint` | Leave empty when the API's HTTPS certificate is trusted by the IIS server. If it is self-signed or issued to another name, put its SHA-1 thumbprint here (certificate > Details > Thumbprint, without spaces); only that certificate is then accepted. Certificate checks are never switched off. |
+| `LdapTimeoutSeconds` | How long to wait for the API (15) |
+| `AdminUsers` | User IDs that are always admins, comma separated (`rakeshbs`). Others are made admins in the database (below). |
+| `DashboardAdminUsers` | User IDs that may open the Dashboard (`rakeshbs`) |
+| `AllowSelfVerification` | `false`: an admin cannot verify an entry they submitted themselves |
+| `LoginHours` | How long a sign-in lasts (8) |
+
+Steps on the server:
+1. The IIS server must reach the API: open the firewall from the IIS server to `172.18.23.160` port 443. Test it on the server with
+   `Invoke-WebRequest https://172.18.23.160/caauth/LDAP_API.asmx` in PowerShell (a certificate error here means: set `LdapApiCertThumbprint`).
+2. Run `database/02_create_tables.sql` again: it adds the `Email` and `SapId` columns to `dbo.SwAppUser`.
+3. More admins: after they have signed in once,
+   `UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE LoginName = 'userid';` (or add them to `AdminUsers`).
+
+Good to know:
 - `LoginModule` checks a signed, encrypted cookie on every request (pages, API and files, except the login page and the files it needs).
-  Without it, pages go to the login page and the API answers 401. A sign-in lasts `LoginHours` (8). **Sign out** is in the page menu.
-- After 5 wrong passwords an address is locked out for 5 minutes.
-- The password is not stored anywhere: `Web.config` holds only its SHA-256 (`LoginPasswordSha256`). To change it, in PowerShell, then paste
-  the result into `Web.config` (everyone is signed out when it changes):
-  ```powershell
-  $b=[Text.Encoding]::UTF8.GetBytes('NEW PASSWORD'); -join ([Security.Cryptography.SHA256]::Create().ComputeHash($b)|%{$_.ToString('x2')})
-  ```
-- The password and the cookie cross the network as they are: use **HTTPS** on the server. The cookie is encrypted with the machine key; on a
-  web farm give every server the same `<machineKey>`.
-- Limits to know: the name is whatever is typed, so "only the submitter can edit" and "a different admin must verify" cannot be enforced
-  (hence `AllowSelfVerification`). A missing `LoginPasswordSha256` means nobody can sign in.
+  Without it, pages go to the login page and the API answers 401. **Sign out** is in the page menu. Cookies from the old shared-password
+  sign-in are no longer accepted, so everyone signs in again once.
+- After 5 wrong passwords an address is locked out for 5 minutes. When the API cannot be reached the page says so and it does not count as
+  a wrong password; the reason is written to the Windows Application event log.
+- Passwords are never stored or logged by the site. They cross the network to IIS and from IIS to the API: use **HTTPS** on the site. The
+  cookie is encrypted with the machine key; on a web farm give every server the same `<machineKey>`.
+- Entries registered before LDAP sign-in carry the name that was typed at the old login page, so their submitters cannot edit them under their
+  user ID; an admin can still verify or send them back.
 
 ## 7. Check it works
 
 1. Browse to `http://yourserver/`. The first request takes 10 to 30 seconds while IIS compiles the page markup. The login page opens in
-   the site's style (red bar, card). Sign in with any name and the password.
+   the site's style (red bar, card). Sign in with your company user ID and password.
 2. The estimator opens. **Approval** shows the register (190 projects after script `07`), not "The register is not available".
-3. Open `/SW_CostModel/web/api/estimator.ashx?action=init`: JSON with your name under `me` and `isAdmin` true (after signing in; without
+3. Open `/SW_CostModel/web/api/estimator.ashx?action=init`: JSON with your user ID under `me` and `isAdmin` true (if you are in `AdminUsers`) (after signing in; without
    signing in it is a 401).
 4. Open `/SW_CostModel/web/project_report.aspx`: the register with cost columns and **Download CSV**. Click **PDF** on a row (or **Download PDF** on a project's page): a PDF of that project's estimate downloads, in the same layout as the estimator's Print page (both cost columns, A4, tables continue on the next page with their header).
 5. Open `/SW_CostModel/web/project_upload.aspx`: **Download blank template** gives an `.xlsx`; fill one row, upload it, check the cost shown, and **Submit** it. It then appears on the estimator's Approval page awaiting verification (delete it there afterwards if it was only a test). Needs a current Edge or Chrome (the browser reads the workbook itself; nothing is installed on the server).
@@ -188,7 +206,9 @@ entries they submitted themselves: `AllowSelfVerification` in `Web.config`).
 | "Could not load type 'LoginPage'" / `LoginModule` not found | the project items of step 4.2 are not part of the project, so they were not compiled into `bin` |
 | Login page has no styling | `Content\bootstrap.min.css` is missing (step 4.1): check the folder is in the site root; the browser's developer tools (F12 > Network) show the 404 |
 | Icons are empty squares | Font Awesome's `fonts` folder is missing next to `Content` |
-| The login page keeps coming back | wrong password, `LoginPasswordSha256` does not match it, cookies blocked for the site, or the server clock is far off |
+| The login page keeps coming back | cookies blocked for the site, or the server clock is far off |
+| "The sign-in service cannot be reached" | the IIS server cannot reach `LdapApiUrl` (firewall, address) or does not trust its certificate (set `LdapApiCertThumbprint`); the event log has the reason |
+| "The user ID or password is not correct" | the LDAP API said false: check the user ID and password in another company application |
 | "Too many wrong passwords" | 5 wrong passwords from that address: wait 5 minutes |
 | The site opens with no login at all | the application pool is in Classic mode: use Integrated |
 | HTTP 401.2 or a Windows sign-in prompt | IIS has Anonymous off or Windows on: enable Anonymous, disable Windows (step 4.5) |
@@ -220,12 +240,11 @@ Current Edge, Chrome or Firefox 126 or later. Internet Explorer is not supported
    **v10 Team capacity**: run `02_create_tables.sql` (adds `dbo.SwCapacityPeriod` and two columns), `03_seed_master_data.sql` (adds the capacity
    settings) and `09_capacity.sql` (support effort of existing entries) before copying the new files; rebuild and publish (C# changed, new
    `App_Code/CapacityRepository.cs`). The check stays off until an admin enters the number of employees in Masters > Manpower > Team capacity.
-   **v10 Dashboard administrator**: the Dashboard opens only for the administrator. Add these two lines to the server's own `Web.config`
-   `<appSettings>` (copy them from the repository's `Web.config`: the password is stored only as its SHA-256):
-   `<add key="DashboardAdminUser" value="rakeshbs" />` and `<add key="DashboardAdminPasswordSha256" value="…" />`.
-   Sign in with that user name and its own password to see the Dashboard (link and page); everyone else signs in as before with the shared password
-   and does not see it. That user name is reserved: the shared password does not sign it in. To change the administrator's password, put the SHA-256
-   of the new one in `DashboardAdminPasswordSha256` (PowerShell line in `Web.config`); signed-in administrator sessions then end.
+   **v10 Dashboard administrator**: the Dashboard opens only for the user IDs in `DashboardAdminUsers` in `Web.config` (comma separated);
+   everyone else does not see the link or the page.
+   **v10 LDAP sign-in**: section 6. Copy `Default.aspx`, `Default.aspx.cs`, `App_Code/LdapClient.cs`, `LoginModule.cs` and `CurrentUser.cs`; add the
+   `LdapApiUrl`, `LdapApiCertThumbprint`, `LdapTimeoutSeconds`, `AdminUsers` and `DashboardAdminUsers` keys to the server's `Web.config` and remove
+   the old `LoginPasswordSha256`, `DashboardAdminUser` and `DashboardAdminPasswordSha256`; run `02_create_tables.sql`.
    **v10 visual slides**: copy `assets/img` (the header photos), `assets/js/dashboard-visual.js` and `assets/css/dashboard-visual.css`. No database change:
    the slides are worked out from the register (the benefits come from each entry's saved estimate).
 4. Browse to the site once (the first request is slow while IIS compiles the page markup). Browsers pick up the new files on the next
