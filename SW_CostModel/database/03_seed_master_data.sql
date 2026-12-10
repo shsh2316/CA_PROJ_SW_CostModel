@@ -10,7 +10,13 @@
    Replace them with your real rates on the Masters page.
    ================================================================== */
 
-USE CentralAutomationEstimator;   -- change if you used another name in script 01
+USE CA_PROJ_COST_MODEL;   -- the database made in script 01 (if you used another name, change it here and in the check below)
+GO
+IF DB_NAME() <> N'CA_PROJ_COST_MODEL'
+BEGIN
+    RAISERROR('Not connected to CA_PROJ_COST_MODEL (the USE above failed): nothing was changed.', 16, 1);
+    SET NOEXEC ON;   -- skip the rest of the script
+END
 GO
 SET NOCOUNT ON;
 GO
@@ -91,6 +97,14 @@ USING (VALUES
     ('scope.integ',      6,    NULL, NULL, 'days',          N'Effort per integration'),
     ('lic.calPerUser',   0,    0,    NULL, 'INR per user',  N'Client access licence per user'),
     ('quote.valid',      30,   NULL, NULL, 'days',          N'Quotation validity'),
+    ('cap.employees',    0,    NULL, NULL, 'people',        N'Team capacity: employees (0 = capacity check off until entered)'),
+    ('cap.hoursDay',     8,    NULL, NULL, 'hours',         N'Team capacity: working hours a day (shift 8:30-17:30 less breaks)'),
+    ('cap.extraPeople',  10,   NULL, NULL, 'people',        N'Team capacity: people who regularly work extra time'),
+    ('cap.extraHours',   1,    NULL, NULL, 'hours',         N'Team capacity: extra hours a day they work'),
+    ('cap.workDays',     240,  NULL, NULL, 'days',          N'Team capacity: working days a year'),
+    ('cap.calendar',     0,    NULL, NULL, 'flag',          N'Team capacity: 1 = calendar year, 0 = financial year'),
+    ('cap.shareOn',      0,    NULL, NULL, 'flag',          N'Team capacity: 1 = only a share of time is for projects'),
+    ('cap.sharePct',     60,   NULL, NULL, '%',             N'Team capacity: share of time for projects'),
     ('quote.from',       NULL, NULL, N'Central Automation',              NULL, N'Quotation: company name'),
     ('quote.fromAddr',   NULL, NULL, N'Hazira Plant, Surat, Gujarat',    NULL, N'Quotation: address'),
     ('quote.terms',      NULL, NULL,
@@ -153,7 +167,7 @@ VALUES ('manhours', N'Man-hours saved',                      N'hours',  500,   1
        ('other',    N'Other benefit',                        N'INR',    1,     8);
 GO
 
-/* First admin: replace with your own Windows login, then run this statement.
-   Everyone else is added automatically (not as admin) when they first open the page. */
--- MERGE dbo.SwAppUser AS t USING (SELECT N'DOMAIN\username' AS UserLogin, N'Your Name' AS DisplayName) AS s ON t.UserLogin = s.UserLogin
--- WHEN MATCHED THEN UPDATE SET IsAdmin = 1 WHEN NOT MATCHED THEN INSERT (UserLogin, DisplayName, IsAdmin) VALUES (s.UserLogin, s.DisplayName, 1);
+/* Admins: people sign in with their company user ID (LDAP) and are added to dbo.SwAppUser automatically.
+   Admins are the user IDs in AdminUsers (Web.config) or rows with IsAdmin = 1:
+   UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE UserLogin = N'userid'; */
+SET NOEXEC OFF;

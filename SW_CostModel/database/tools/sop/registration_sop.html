@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Registration SOP</title>
+<style>
+@page{size:A4 portrait;margin:0}
+:root{--ink:#15222A;--muted:#566872;--line:#D3DBE0;--steel:#0D5E72;--steel-soft:#DDEBF0;--amber:#9A6A00;--amber-soft:#F1E6C8;--ok:#1F7A45;--warn:#B3411A;--surface:#F4F7F8}
+*{box-sizing:border-box}
+html,body{margin:0;background:#fff;color:var(--ink);font:9.3pt/1.36 "Segoe UI","IBM Plex Sans",Arial,sans-serif}
+.page{width:210mm;height:296mm;padding:11mm 13mm 9mm;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid var(--steel);padding-bottom:5px;margin-bottom:8px}
+header .k{font-size:8pt;letter-spacing:.08em;text-transform:uppercase;color:var(--steel);font-weight:700}
+h1{margin:1px 0 0;font-size:19pt;line-height:1.1}
+header .meta{text-align:right;font-size:8pt;color:var(--muted)}
+.intro{margin:0 0 8px;color:var(--muted)}
+.url{font-family:Consolas,monospace;font-weight:700;color:var(--steel);background:var(--steel-soft);padding:1px 5px;border-radius:3px}
+.step{display:grid;grid-template-columns:24px 1fr;gap:9px;margin:0 0 7px}
+.n{width:24px;height:24px;border-radius:50%;background:var(--steel);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:10.5pt}
+h2{margin:2px 0 2px;font-size:11pt}
+p{margin:0 0 3px}
+ul{margin:2px 0 3px;padding-left:15px}
+li{margin:0 0 1.5px}
+b.ui{font-weight:700;color:var(--steel)}
+.shot{display:block;width:100%;border:1px solid var(--line);border-radius:4px;margin:4px 0 2px}
+.cap{font-size:7.6pt;color:var(--muted);margin:0 0 2px}
+.wiz{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 4px}
+.wiz span{border:1px solid var(--line);border-radius:3px;padding:1px 6px;font-size:8.4pt;background:var(--surface)}
+.wiz span.o{border-style:dashed;color:var(--muted)}
+.legend{display:grid;grid-template-columns:auto 1fr;gap:3px 9px;align-items:start;margin:4px 0}
+.chip{display:inline-block;border:1px solid;border-radius:3px;padding:0 6px;font-size:8.4pt;white-space:nowrap}
+.c-p{color:var(--amber);border-color:var(--amber)}.c-i{color:var(--warn);border-color:var(--warn)}.c-v{color:var(--ok);border-color:var(--ok)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:auto}
+.box{border:1px solid var(--line);border-radius:5px;padding:6px 9px;background:var(--surface)}
+.box h3{margin:0 0 3px;font-size:9.8pt;color:var(--steel)}
+.box ul{margin:0;padding-left:14px}
+footer{margin-top:6px;border-top:1px solid var(--line);padding-top:4px;font-size:7.6pt;color:var(--muted);display:flex;justify-content:space-between}
+</style></head>
+<body><div class="page">
+<header>
+  <div><div class="k">Central Automation · Standard operating procedure</div><h1>How to register your project</h1></div>
+  <div class="meta">For all users · Version 1.1<br>December 2026</div>
+</header>
+<p class="intro">Every software project that Central Automation builds or supports is registered once on the estimator site. It takes about 10 minutes. Have ready: the project name, department, dates, the team and days, and the benefit it brings.</p>
+
+<div class="step"><div class="n">1</div><div>
+  <h2>Sign in</h2>
+  <p>Open <span class="url">https://canas.myamns.in/CA_Estimator/</span> on the company network and sign in with your <b>company user ID and network password</b>. The menu shows <b class="ui">Registration</b>, <b class="ui">Report</b> and <b class="ui">Sign out</b>.</p>
+</div></div>
+
+<div class="step"><div class="n">2</div><div>
+  <h2>Fill in the steps under Registration</h2>
+  <p>Work through the steps with <b class="ui">Next</b> and <b class="ui">Back</b>. Steps with a dashed border appear only if you tick them in Basics.</p>
+  <div class="wiz"><span>Basics</span><span class="o">Manpower</span><span class="o">Hardware</span><span class="o">Licences and support</span><span>Value creation</span><span>Review</span></div>
+  <ul>
+    <li><b>Basics:</b> project name, delivery model, project type, department / client, financial year (April to March), record as (New project, Maintenance (AMC) or Enhancement), project status, start date, end date (leave it empty while the project is running), duration, named users and complexity. Then tick what the project needs: manpower, servers and hosting, GPU / AI hardware, licences and other items.</li>
+    <li><b>Manpower:</b> the roles, their levels and days. <b>Hardware / Licences:</b> servers, storage, database, OS and tools.</li>
+    <li><b>Value creation:</b> what the project gives back, such as hours saved, downtime avoided, energy or quality. Pick a benefit, then enter the quantity, per year or one-time.</li>
+    <li><b>Review:</b> check the summary and the team capacity bar, then press <b class="ui">Submit for verification</b>.</li>
+  </ul>
+  <img class="shot" style="width:90%" src="basics.png" alt="The Basics step">
+  <p class="cap">The Basics step. Your work is kept in this browser until you submit it.</p>
+</div></div>
+
+<div class="step"><div class="n">3</div><div>
+  <h2>Follow it in “Your entries”</h2>
+  <p>Your entries are listed at the top of the Registration page. The Admin checks each one.</p>
+  <img class="shot" src="mine.png" alt="Your entries list">
+  <div class="legend">
+    <span class="chip c-p">Awaiting verification</span><span>Submitted and waiting for the Admin. You can still <b>Open</b>, <b>Edit</b> or <b>Delete</b> it.</span>
+    <span class="chip c-i">Needs information</span><span>Sent back with a question (shown under the project name). Press <b>Edit</b>, fix it, write your answer in <b>Reply to the verifier</b> and submit again.</span>
+    <span class="chip c-v">Verified</span><span>Accepted and final. It can only be opened; ask the Admin if something must change.</span>
+  </div>
+</div></div>
+
+<div class="row2">
+  <div class="box"><h3>4 · Report</h3>
+    <ul><li><b class="ui">Report</b> lists your own entries; filter by year, record or status.</li>
+    <li>Costs are added by the Admin after verification, so you will not see them.</li></ul>
+  </div>
+  <div class="box"><h3>Good to know</h3>
+    <ul><li>If the Review step says the project <b>goes beyond the time the team has</b>, reduce the effort or move the dates, or ask the Admin.</li>
+    <li>Sign-in problems: check your user ID and password, then contact the Admin.</li></ul>
+  </div>
+</div>
+<footer><span>Central Automation · Project registration SOP</span><span>Questions: contact the Admin</span></footer>
+</div></body></html>

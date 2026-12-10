@@ -1,5 +1,8 @@
 (function(){
 "use strict";
+/* Library mode: a page without the estimator's own screens (the report page) loads this file only for the calculation and the quotation document;
+   it gets them through window.CAEstimate and nothing here touches its page. */
+var LIB=!document.getElementById('p-reg');
 
 /* ================= constants and defaults ================= */
 var LEVELS=['Junior','Mid','Senior','Lead','Architect'];
@@ -17,7 +20,9 @@ var MDEF={
     ratesB:{Junior:6000,Mid:10000,Senior:16000,Lead:22000,Architect:32000},
     roles:[{role:'Project lead',level:'Lead'},{role:'Solution architect',level:'Architect'},{role:'Full-stack developer',level:'Senior'},{role:'Full-stack developer',level:'Mid'},
       {role:'UI / UX designer',level:'Mid'},{role:'Tester / QA',level:'Junior'},{role:'Database engineer',level:'Senior'},{role:'AI / vision engineer',level:'Senior'},
-      {role:'DevOps / infrastructure engineer',level:'Mid'},{role:'Security engineer',level:'Senior'}]},
+      {role:'DevOps / infrastructure engineer',level:'Mid'},{role:'Security engineer',level:'Senior'}],
+    /* team capacity: hours the team has in a year (financial or calendar); 0 employees = check off */
+    cap:{employees:0,hoursDay:8,extraPeople:10,extraHours:1,workDays:240,calendar:false,shareOn:false,sharePct:60,years:[]}},
   hw:{onprem:{cpu:8000,ram:1500,hdd:15000,ssd:55000,nvme:80000,opsPct:10},
     onpremB:{cpu:9600,ram:1800,hdd:18000,ssd:66000,nvme:96000,opsPct:15},
     cloud:{cpu:2500,ram:400,hdd:4000,ssd:9000,nvme:14000},
@@ -67,7 +72,7 @@ var DEF0={
   lic:{dbId:'sqlstd',dbName:'',dbPrice:0,dbPriceB:0,dbMin:0,dbSupport:0,dbExtra:0,osId:'win',osName:'',osPerServer:0,osPerServerB:0,calPerUser:0,calPerUserB:0},
   other:[],
   value:{items:[]},
-  reg:{fy:'',kind:'new',status:'completed',charged:0,valueOverride:0,note:'',reply:''}
+  reg:{fy:'',kind:'new',status:'completed',start:'',end:'',charged:0,valueOverride:0,note:'',reply:''}
 };
 
 /* ================= helpers ================= */
@@ -76,6 +81,7 @@ var $$=function(q,el){return Array.prototype.slice.call((el||document).querySele
 function clone(o){return JSON.parse(JSON.stringify(o));}
 function merge(t,s){
   Object.keys(s).forEach(function(k){
+    if(k==='__proto__'||k==='constructor'||k==='prototype')return;   /* a saved estimate comes from other people: never touch Object.prototype */
     if(Array.isArray(s[k])){t[k]=s[k];}
     else if(s[k]&&typeof s[k]==='object'&&t[k]&&typeof t[k]==='object'&&!Array.isArray(t[k])){merge(t[k],s[k]);}
     else{t[k]=s[k];}
@@ -109,17 +115,24 @@ function fmtDT(iso){var d=new Date(iso);return isNaN(d.getTime())?'':d.toLocaleS
 function fyStart(d){d=d||new Date();return d.getMonth()>=3?d.getFullYear():d.getFullYear()-1;}
 function fyLabel(y){var t=(y+1)%100;return y+'-'+(t<10?'0':'')+t;}
 var FY_OPTS=[];for(var fy=fyStart()+1;fy>=fyStart()-6;fy--)FY_OPTS.push([fyLabel(fy),'FY '+fyLabel(fy)]);
-function slug(t){return String(t||'project').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'project';}
+/* A name with no Latin letters or digits (for example Gujarati or Hindi) has an empty slug: add a short hash of the
+   name so two different projects do not get the same register key. Names with Latin letters keep their usual key. */
+function slug(t){
+  var raw=String(t||'project'),s=raw.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60);
+  if(s)return s;
+  var h=5381;for(var i=0;i<raw.length;i++)h=((h*33)^raw.charCodeAt(i))>>>0;
+  return 'project-'+h.toString(36);
+}
 function uid(){return 'x'+Date.now().toString(36)+Math.floor(Math.random()*1000).toString(36);}
 function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(function(){t.classList.remove('on');},2200);}
 function words(n){
-  n=Math.round(n);if(n<=0)return 'Zero';
+  n=Math.round(n);if(!isFinite(n)||n<=0)return 'Zero';
   var a=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'];
   var b=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
   function two(x){return x<20?a[x]:b[Math.floor(x/10)]+(x%10?' '+a[x%10]:'');}
   function three(x){var h=Math.floor(x/100),r=x%100;return (h?a[h]+' Hundred'+(r?' ':''):'')+(r?two(r):'');}
   var out=[],cr=Math.floor(n/1e7);n%=1e7;var lk=Math.floor(n/1e5);n%=1e5;var th=Math.floor(n/1e3);n%=1e3;
-  if(cr)out.push(three(cr)+' Crore');if(lk)out.push(two(lk)+' Lakh');if(th)out.push(two(th)+' Thousand');if(n)out.push(three(n));
+  if(cr)out.push((cr<1000?three(cr):words(cr))+' Crore');if(lk)out.push(two(lk)+' Lakh');if(th)out.push(two(th)+' Thousand');if(n)out.push(three(n));
   return out.join(' ');
 }
 
@@ -177,6 +190,8 @@ function newEstimate(){
   ensureQuote(s);
   return s;
 }
+/* a project date as yyyy-mm-dd, or '' */
+function isoDate(v){v=String(v==null?'':v).trim();return /^\d{4}-\d{2}-\d{2}$/.test(v)&&!isNaN(Date.parse(v))?v:'';}
 function hydrate(str){
   var n=newEstimate(),raw={};
   try{raw=JSON.parse(str);merge(n,raw);}catch(e){}
@@ -194,12 +209,35 @@ function hydrate(str){
   if(raw.infra&&raw.infra.gpuPreset&&!raw.infra.gpuId)n.infra.gpuId=raw.infra.gpuPreset==='none'?'':raw.infra.gpuPreset;
   if(!raw.need&&(+n.infra.gpuCount)>0&&n.infra.gpuId)n.need.gpu=true;
   if(!raw.model)n.model=isYearly(Object.assign({},n,{model:''}))?'yearly':'once';
+  sane(n);
   n.need.amc=(n.model==='yearly');
   ensureQuote(n);
   return n;
 }
+/* A saved estimate may carry any value: keep every choice to what the page offers and every number finite and in range,
+   so nothing odd can turn a total into NaN or make the page hang. */
+function inSet(v,list,d){return list.indexOf(v)>=0?v:d;}
+function clampN(v,lo,hi){v=+v;if(!isFinite(v))return lo;return Math.min(hi,Math.max(lo,v));}
+function sane(n){
+  n.type=inSet(n.type,Object.keys(TYPE_NAME),'web');
+  n.model=inSet(n.model,['once','yearly'],'yearly');
+  n.reg.kind=inSet(n.reg.kind,Object.keys(KIND),'new');
+  n.reg.status=inSet(n.reg.status,Object.keys(STAT),'completed');
+  n.reg.start=isoDate(n.reg.start);n.reg.end=isoDate(n.reg.end);
+  var i=n.infra;
+  i.mode=inSet(i.mode,['onprem','cloud'],'onprem');
+  i.env=inSet(i.env,Object.keys(ENV_N),'prod');
+  i.storageType=inSet(i.storageType,['hdd','ssd','nvme'],'ssd');
+  i.redundancy=inSet(i.redundancy,Object.keys(RAID_NAME),'none');
+  ['cpu','ram','storageTb','servers','otherAnnual','gpuCount','gpuPrice','gpuPriceB','gpuMonthly','gpuMonthlyB'].forEach(function(k){i[k]=clampN(i[k],0,1e12);});
+  n.days=clampN(n.days,0,100000);n.users=clampN(n.users,0,1e7);n.complexity=clampN(n.complexity,0.1,10);
+  n.amc.years=clampN(n.amc.years,1,50);n.amc.warranty=clampN(n.amc.warranty,0,12);
+  n.team.forEach(function(r){r.people=clampN(r.people,0,100000);r.alloc=clampN(r.alloc,0,100);if(r.days!=='')r.days=clampN(r.days,0,100000);});
+  n.other.forEach(function(o){o.cost=clampN(o.cost,0,1e12);o.qty=clampN(o.qty,0,1e9);if(o.costB!=null)o.costB=clampN(o.costB,0,1e12);});
+  n.value.items.forEach(function(v){v.qty=clampN(v.qty,0,1e12);v.rate=clampN(v.rate,0,1e12);});
+}
 var S=newEstimate();
-try{var sv=localStorage.getItem(DSTORE);if(sv){S=hydrate(sv);S.dirty=true;}}catch(e){}
+try{var sv=localStorage.getItem(DSTORE);if(sv)S=hydrate(sv);}catch(e){}   /* keeps the saved "edited" flag: an untouched draft still follows master changes */
 function saveDraft(){try{localStorage.setItem(DSTORE,JSON.stringify(S));}catch(e){}}
 
 /* ================= calculation ================= */
@@ -269,6 +307,9 @@ function calc(st,basis){
   R.warr=Math.min(12,Math.max(0,+a.warranty||0));
   R.esc=(+a.esc||0)/100;
   R.H=Math.max(1,Math.round(+a.years||1));
+  /* in-house support effort a year after go-live (team capacity): the support team's days, or in percent mode the AMC % of the
+     development person-days, plus change-request and deployment days */
+  R.supportDays=nAmc?(a.mode==='percent'?R.pd*(+a.pct||0)/100:(+a.people||0)*(+a.daysPerMonth||0)*12)+(+a.crDays||0)+(+a.deployDays||0):0;
   R.gstRate=fin.gstOn?(+fin.gst||0)/100:0;
   R.oneSub=R.dev+R.capex+R.licOne+R.svcOnce;
   R.oneGst=R.oneSub*R.gstRate;
@@ -308,10 +349,12 @@ function valB(d){return d.valueB!=null?+d.valueB:(+d.value||0);}
 
 /* ================= field engine ================= */
 var FIELDS={};
-function F(label,path,type,o){var f=Object.assign({label:label,path:path,type:type},o||{});FIELDS[path]=f;return f;}
+/* A field is found by its id (default: its path). Two fields on different steps may edit the same value: give the second one its own id,
+   or it replaces the first one's settings (visibility, units) and the first disappears. */
+function F(label,path,type,o){var f=Object.assign({label:label,path:path,type:type},o||{});f.id=f.id||path;FIELDS[f.id]=f;return f;}
 function opts(f){return typeof f.options==='function'?f.options():f.options;}
 function fieldHTML(f){
-  var h='<label class="f'+(f.wide?' wide':'')+'" data-fp="'+f.path+'"'+(f.adm?' data-adm="1"':'')+'>';
+  var h='<label class="f'+(f.wide?' wide':'')+'" data-fp="'+f.id+'"'+(f.adm?' data-adm="1"':'')+'>';
   if(f.type==='check'){
     h+='<span class="chk"><input type="checkbox" data-path="'+f.path+'"><span>'+esc(f.label)+(f.hint?'<small>'+esc(f.hint)+'</small>':'')+'</span></span></label>';
     return h;
@@ -345,6 +388,8 @@ var P_BASICS=[
   F('Financial year','reg.fy','select',{options:FY_OPTS,hint:'April to March'}),
   F('Record as','reg.kind','select',{options:Object.keys(KIND).map(function(k){return [k,KIND[k]];})}),
   F('Project status','reg.status','select',{options:Object.keys(STAT).map(function(k){return [k,STAT[k]];})}),
+  F('Start date','reg.start','date',{hint:'When the work starts (dashboard date filter)'}),
+  F('End date','reg.end','date',{hint:'Empty while the project is running'}),
   F('Duration','days','number',{unit:'working days'}),
   F('Named users','users','number',{unit:'users'}),
   F('Complexity','complexity','select',{num:true,options:function(){var c=M.sw.complexity;return [[c.low,'Low: simple forms and reports'],[c.std,'Standard: typical plant application'],[c.high,'High: integrations, real-time data'],[c.vhigh,'Very high: AI / vision, L2 or PLC-critical']];}})
@@ -392,8 +437,8 @@ var P_LIC=[
   F('OS licence per server (benchmark)','lic.osPerServerB','number',{adm:true,unit:'₹',show:custOs}),
   F('Client access licence per user (CA)','lic.calPerUser','number',{adm:true,unit:'₹ / user'}),
   F('Client access licence per user (benchmark)','lic.calPerUserB','number',{adm:true,unit:'₹ / user'}),
-  F('Servers / VMs','infra.servers','number',{unit:'per environment',show:function(s){return s.need.hw===false;}}),
-  F('CPU cores (for database licence)','infra.cpu','number',{unit:'cores',show:function(s){return s.need.hw===false;}})
+  F('Servers / VMs','infra.servers','number',{id:'lic.servers',unit:'per environment',show:function(s){return s.need.hw===false;}}),
+  F('CPU cores (for database licence)','infra.cpu','number',{id:'lic.cpu',unit:'cores',show:function(s){return s.need.hw===false;}})
 ];
 var P_AMC=[
   F('AMC basis','amc.mode','select',{options:[['percent','% of development cost'],['team','Dedicated support people']]}),
@@ -420,8 +465,8 @@ var P_ADV=[
   F('Benchmark effort factor','benchEffort','number',{unit:'× person-days',hint:'1 = same effort as the team entered'}),
   F('Add GST to all costs','fin.gstOn','check'),
   F('GST rate','fin.gst','number',{unit:'%',show:function(s){return s.fin.gstOn;}}),
-  F('Yearly cost escalation','amc.esc','number',{unit:'% / year',show:function(s){return !isYearly(s);}}),
-  F('Years of ownership','amc.years','number',{unit:'years',show:function(s){return !isYearly(s);}})
+  F('Yearly cost escalation','amc.esc','number',{id:'adv.esc',adm:true,unit:'% / year',show:function(s){return !isYearly(s);}}),
+  F('Years of ownership','amc.years','number',{id:'adv.years',unit:'years',show:function(s){return !isYearly(s);}})
 ];
 var P_SUBMIT=[
   F('Charged to user department','reg.charged','number',{adm:true,unit:'₹',hint:'0 when no charge is raised'}),
@@ -439,9 +484,7 @@ var P_QUOTE=[
   F('Your company','pv.q.from','text'),F('Quotation number','pv.q.no','text'),
   F('Your address','pv.q.fromAddr','area',{wide:true,rows:2}),
   F('Quotation date','pv.q.date','date'),F('Valid for','pv.q.valid','number',{unit:'days'}),F('Prepared by','pv.q.prepared','text'),
-  F('Client name','pv.q.to','text'),
-  F('Client address','pv.q.toAddr','area',{wide:true,rows:2}),
-  F('Subject / reference','pv.q.ref','text',{wide:true}),
+  F('Project / reference','pv.q.ref','text',{wide:true}),
   F('Show effort (person-days) on quotation','pv.q.showEffort','check',{wide:true}),
   F('Show yearly running costs on quotation','pv.q.showRec','check',{wide:true}),
   F('Show value creation on quotation','pv.q.showValue','check',{wide:true}),
@@ -459,7 +502,7 @@ function visibleSteps(){
   a.push(['review','Review']);
   return a;
 }
-function numInput(path,label,w,extra){return '<input type="number" min="0" step="any" inputmode="decimal" data-path="'+path+'" aria-label="'+esc(label)+'" style="width:'+w+'px"'+(extra||'')+'>';}
+function numInput(path,label,w,extra){return '<input type="number" min="0" step="any" inputmode="decimal" data-path="'+path+'" aria-label="'+esc(label)+'" style="min-width:'+w+'px"'+(extra||'')+'>';}
 function teamHTML(){
   var adm=isAdmin();
   var rows=S.team.map(function(r,i){
@@ -502,7 +545,7 @@ function valueHTML(){
     '<td><select data-path="'+p+'cat" aria-label="Benefit">'+cats+'</select></td>'+
     '<td><input type="text" data-path="'+p+'desc" aria-label="How the value is created"></td>'+
     '<td>'+numInput(p+'qty','Quantity',90)+'</td>'+
-    '<td><input type="text" data-path="'+p+'unit" aria-label="Unit" style="width:80px"></td>'+
+    '<td><input type="text" data-path="'+p+'unit" aria-label="Unit" style="min-width:80px"></td>'+
     '<td>'+numInput(p+'rate','Value per unit, rupees',100)+'</td>'+
     '<td><select data-path="'+p+'freq" aria-label="How often">'+Object.keys(FREQ).map(function(k){return '<option value="'+k+'">'+FREQ[k]+'</option>';}).join('')+'</select></td>'+
     '<td class="num"><output data-valamt="'+i+'"></output></td>'+
@@ -528,8 +571,9 @@ function buildWizard(){
   h+='<div class="panel" data-panel="review"><h2>Review and submit</h2><p class="lead">'+(adm?'Check the cost, then submit it for verification by another admin.':'Check the details, then submit. An admin works out the cost and verifies the entry.')+'</p>'+
     '<div id="revRes"></div>'+
     '<div class="blk" data-need="adv"><h3 class="sub">Loadings and tax</h3>'+fieldsHTML(P_ADV)+'</div>'+
+    '<h3 class="sub">Team capacity</h3><div id="capBox" class="capbox" aria-live="polite"></div>'+
     '<h3 class="sub">Submit</h3>'+fieldsHTML(P_SUBMIT)+'<div id="editBanner"></div>'+
-    '<div class="actions"><button type="button" class="btn primary" id="saveReg">Submit for verification</button><button type="button" class="btn" id="copySum">Copy summary</button><button type="button" class="btn" id="resetDraft">Start a new estimate</button></div>'+
+    '<div class="actions"><button type="button" class="btn primary" id="saveReg">Submit for verification</button><button type="button" class="btn" id="copySum">Copy summary</button><button type="button" class="btn" id="resetDraft">Start a new estimate</button><button type="button" class="btn" id="useMasters">Use the current masters</button></div>'+
     '<p class="note">Anyone can submit. One verification by an admin (not the person who submitted) makes the entry final. Submitting again for the same project, year and record type updates your own entry until it is verified.</p></div>';
   $('#wiz').innerHTML=h;
 }
@@ -632,7 +676,7 @@ function resultsHTML(st,R){
   }else m.push('<b>Licences and other items</b> are not part of this estimate.');
   if(R.nAmc)m.push('<b>AMC</b> = '+(s.amc.mode==='percent'?R.pct+'% (CA) or '+B.pct+'% (benchmark) of development cost':s.amc.people+' person × '+s.amc.daysPerMonth+' days × 12 months × '+s.amc.level+' rate')+': CA '+inr(R.amcBase)+', benchmark '+inr(B.amcBase)+' per year. Yearly deployment = '+s.amc.deployDays+' days × '+(s.amc.deployLevel||'Mid')+' rate: CA '+inr(R.depCost)+', benchmark '+inr(B.depCost)+'. Change requests = '+s.amc.crDays+' days × '+s.amc.crLevel+' rate: CA '+inr(R.crCost)+', benchmark '+inr(B.crCost)+'. Year 1 AMC is reduced by '+R.warr+' free warranty month'+(R.warr===1?'':'s')+'.');
   m.push('<b>Running cost each year</b> = hosting + yearly items + licence support + AMC + deployment + change requests, grown by '+(R.esc*100).toFixed(1)+'% per year.');
-  if(R.gstRate>0)m.push('<b>GST</b> '+(R.gstRate*100)+'% is added to every one-time and yearly cost.');
+  if(R.gstRate>0)m.push('<b>GST</b> '+(Math.round(R.gstRate*10000)/100)+'% is added to every one-time and yearly cost.');
   m.push('<b>Total cost of ownership</b> = one-time + running for '+R.H+' year'+(R.H>1?'s':'')+'. Central Automation '+inr(R.oneTotal)+' + '+inr(R.recSum)+' = '+inr(R.tco)+'. Benchmark '+inr(B.oneTotal)+' + '+inr(B.recSum)+' = '+inr(B.tco)+'.');
   m.push('<b>Rates used</b> are copied into this estimate when it is created, from the Manpower, Hardware, Software and Licence masters.');
   if(R.val.rows.length)m.push('<b>Value creation</b> = Σ quantity × ₹ per unit. Over '+R.H+' year'+(R.H>1?'s':'')+' = one-time + yearly × '+R.H+' = '+inr(R.val.total)+'. Return on cost = (value − Central Automation cost of ownership) ÷ that cost. Payback = (one-time cost − one-time value) ÷ (yearly value − yearly running cost).');
@@ -754,13 +798,12 @@ function quoteHTML(st,R,meta){
   return '<div class="q-top"><div class="q-from"><h1>'+esc(q.from||'Central Automation')+'</h1><p class="mut">'+esc(q.fromAddr||'')+'</p></div>'+
     '<div class="q-meta"><h2>QUOTATION</h2><div>No. '+esc(q.no)+'</div><div>Date: '+esc(fmtD(vf)||q.date)+'</div>'+(vt?'<div>Valid until: '+esc(fmtD(vt))+'</div>':'')+
     (meta&&meta.stamp?'<div class="q-stamp">'+esc(meta.stamp)+'</div>':'')+'</div></div>'+
-    '<div class="q-to"><span class="mut">To</span><br><b>'+esc(q.to||'Client name')+'</b><p>'+esc(q.toAddr||'')+'</p></div>'+
-    '<div class="q-subj">Subject: '+esc(q.ref||('Quotation for '+(s.name||'software application')))+'</div>'+
+    '<div class="q-subj">Project: '+esc(q.ref||s.name||'Software application')+'</div>'+
     '<h3>One-time price</h3><table><thead><tr><th style="width:36px">S.No</th><th>Description</th>'+heads()+'</tr></thead><tbody>'+rows+tot+'</tbody></table>'+
     words1+rec+val+
     '<h3>Technical specification</h3><div class="q-spec">'+spec.map(function(x){return '<div><span class="mut">'+esc(x[0])+'</span><span>'+esc(x[1])+'</span></div>';}).join('')+'</div>'+
     '<h3>Terms and conditions</h3><ol class="q-terms">'+terms.map(function(t){return '<li>'+esc(t)+'</li>';}).join('')+'</ol>'+
-    '<div class="q-sign"><span class="mut">'+(q.prepared?'Prepared by: '+esc(q.prepared):'')+'</span><div>For '+esc(q.from||'Central Automation')+'<br>Authorised signatory</div></div>';
+    '<div class="q-sign"><span class="mut">'+(q.prepared?'Prepared by: '+esc(q.prepared):'')+'</span><div>Signed by HOD<br>'+esc(q.from||'Central Automation')+'</div></div>';
 }
 
 /* ================= sync + update ================= */
@@ -796,7 +839,7 @@ function update(){
   var vn=$('#valNote');if(vn)vn.textContent=S.value.items.length?'Value created: '+inr(LAST.val.yearly)+' per year and '+inr(LAST.val.once)+' one-time.':'';
   var rn=$('#rateNote');if(rn)rn.textContent='Cost per person-day, Central Automation / benchmark: '+LEVELS.map(function(l){return l+' '+inr(S.rates[l]||0)+' / '+inr((S.ratesB||{})[l]||0);}).join(', ')+'. Complexity multiplies the total.';
   var ln=$('#licNote');if(ln&&!isAdmin())ln.textContent='';else if(ln){var d=S.lic;ln.textContent=dbLabel(S)+': '+inr(d.dbPrice)+' (CA) / '+inr(d.dbPriceB)+' (benchmark) per core, minimum '+d.dbMin+' cores, support '+d.dbSupport+'% per year. '+osLabel(S)+': '+inr(d.osPerServer)+' / '+inr(d.osPerServerB)+' per server.';}
-  if(STEP==='review'){var rv=$('#revRes');if(rv)rv.innerHTML='<div class="res">'+(isAdmin()?resultsHTML(S,LAST):reviewHTML(S,LAST))+'</div>';}
+  if(STEP==='review'){var rv=$('#revRes');if(rv)rv.innerHTML='<div class="res">'+(isAdmin()?resultsHTML(S,LAST):reviewHTML(S,LAST))+'</div>';checkCapacity();}
   updateBanner();
   saveDraft();
   if(PVID==='draft')paintPrint();
@@ -811,7 +854,10 @@ function onChange(e){
   else if(el.tagName==='SELECT'){v=(f&&f.num)?parseFloat(el.value):el.value;}
   else if(el.type==='number'){
     if(el.value==='')v=el.dataset.blank?'':0;
-    else{v=parseFloat(el.value);if(isNaN(v)||v<0)v=0;}
+    else{v=parseFloat(el.value);if(!isFinite(v)||v<0)v=0;}
+    if(/\.alloc$/.test(p))v=Math.min(100,v);            /* time on project: 0 to 100 % */
+    else if(p==='amc.years')v=Math.min(50,Math.max(1,v||1)); /* years of ownership: 1 to 50 */
+    else v=Math.min(v,1e12);
   }else v=el.value;
   put(rf.o,rf.p,v);
   if(f&&f.after&&f.type==='select')f.after(rf.o,v);
@@ -827,8 +873,10 @@ function onChange(e){
   else if(rf.r==='m'){var key=rf.p.split('.')[0];MDIRTY[key]=true;paintMasterSave();}
   else if(rf.r==='pv'){if(PVID==='draft')saveDraft();paintPrint(true);}
 }
-document.addEventListener('input',onChange);
-document.addEventListener('change',function(e){
+if(!LIB)document.addEventListener('input',onChange);
+/* the open / closed state of the recalculation panel survives a redraw of the page */
+if(!LIB)document.addEventListener('toggle',function(e){if(e.target&&e.target.id==='rcBox')RC.open=e.target.open;},true);
+if(!LIB)document.addEventListener('change',function(e){
   var t=e.target;
   if(t.id==='catAdd'){
     var it=M.lic.items.filter(function(x){return x.id===t.value;})[0];
@@ -837,18 +885,29 @@ document.addEventListener('change',function(e){
   }
   if(t.id==='regFY'){regFY=t.value;renderAppr();return;}
   if(t.id==='regView'){regView=t.value;renderAppr();return;}
+  if(t.id==='rcPend'||t.id==='rcVer'||t.id==='rcBen'){
+    if(t.id==='rcPend')RC.pend=t.checked;else if(t.id==='rcVer')RC.ver=t.checked;else{RC.benefits=t.checked;apSig='';renderDetail();}
+    RC.plan=null;RC.done=null;renderAppr();return;
+  }
   if(t.id==='pvSel'){selectPV(t.value);return;}
-  if(t.id==='xlFile'){xlUpload(t.files);t.value='';return;}
   if(t.dataset&&t.dataset.path&&t.tagName==='SELECT')onChange(e);
 });
 
 /* ================= pages ================= */
-var PAGE='reg',ADMIN_PAGES=['master','print','xl'];
-/* Shows the pages this person may use. Admins see everything; others see Registration and their own entries. */
+var PAGE='reg',ADMIN_PAGES=['master','print','appr'];
+/* Shows the pages this person may use. Admins see everything; others see Registration (with their own entries on it) and the Report. */
 function paintNav(){
   var adm=isAdmin();
   $$('.pnav button').forEach(function(b){b.hidden=ADMIN_PAGES.indexOf(b.dataset.page)>=0&&!adm;});
-  var ap=$('.pnav button[data-page="appr"]');if(ap)ap.textContent=adm?'Approval':'My entries';
+  placeMine();
+}
+/* A normal user's own entries sit at the top of Registration: the entry list and its detail move there from the Approval page. */
+function placeMine(){
+  var host=$('#mineHost'),box=$('#apbox'),det=$('#apdetail'),appr=$('#p-appr');if(!host||!box||!det||!appr)return;
+  var mine=DBSTATE==='ready'&&!isAdmin();
+  if(mine&&box.parentNode!==host){host.appendChild(box);host.appendChild(det);}
+  else if(!mine&&box.parentNode===host){appr.appendChild(box);appr.appendChild(det);}
+  host.hidden=!mine;
 }
 /* Called when we learn whether the person is an admin: rebuilds everything that shows or hides costs */
 function roleChanged(){
@@ -865,7 +924,6 @@ function gotoPage(id){
   else if(id==='reg')update();
   else if(id==='appr')renderAppr();
   else if(id==='print')paintPrint();
-  else if(id==='xl')renderXl();
   window.scrollTo({top:0});
 }
 
@@ -882,8 +940,8 @@ function mlist(path,cols,addLabel){
     return '<tr>'+cols.map(function(c){
       var p='m.'+path+'.'+i+'.'+c.k;
       if(c.type==='select')return '<td><select data-path="'+p+'" aria-label="'+esc(c.label)+'">'+c.opts.map(function(o){return '<option value="'+o[0]+'">'+esc(o[1])+'</option>';}).join('')+'</select></td>';
-      if(c.type==='number')return '<td><input type="number" min="0" step="any" inputmode="decimal" data-path="'+p+'" aria-label="'+esc(c.label)+'" style="width:'+(c.w||110)+'px"></td>';
-      return '<td><input type="text" data-path="'+p+'" aria-label="'+esc(c.label)+'"'+(c.w?' style="width:'+c.w+'px"':'')+'></td>';
+      if(c.type==='number')return '<td><input type="number" min="0" step="any" inputmode="decimal" data-path="'+p+'" aria-label="'+esc(c.label)+'" style="min-width:'+(c.w||110)+'px"></td>';
+      return '<td><input type="text" data-path="'+p+'" aria-label="'+esc(c.label)+'"'+(c.w?' style="min-width:'+c.w+'px"':'')+'></td>';
     }).join('')+'<td><button type="button" class="x" data-mdel="'+path+':'+i+'" aria-label="Remove">×</button></td></tr>';
   }).join('');
   return '<div class="tw"><table><thead><tr>'+cols.map(function(c){return '<th>'+esc(c.label)+'</th>';}).join('')+'<th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
@@ -895,7 +953,19 @@ function masterBody(k){
   if(k==='man'){
     h+='<h3 class="sub" style="margin-top:0">Cost per person-day by level</h3><div class="fields">'+LEVELS.map(function(l){return mf2(l,'man.rates.'+l,'man.ratesB.'+l,'₹ / day');}).join('')+'</div>'+
        '<h3 class="sub">Role catalogue</h3><p class="note" style="margin:0 0 8px">Roles suggested in the registration team table. Choosing one sets the level.</p>'+
-       mlist('man.roles',[{k:'role',label:'Role',type:'text'},{k:'level',label:'Default level',type:'select',opts:lvlOpts}],'Add role');
+       mlist('man.roles',[{k:'role',label:'Role',type:'text'},{k:'level',label:'Default level',type:'select',opts:lvlOpts}],'Add role')+
+       '<h3 class="sub">Team capacity</h3><p class="note" style="margin:0 0 8px">The hours the department has in a year. A project that would take the registered hours beyond them cannot be submitted; an admin can still save it with a reason. Projects use their person-days × 8 h, spread over their dates, and after go-live their yearly support days.</p><div class="fields">'+
+       mf('Employees in the department','man.cap.employees','number',{unit:'people',hint:'0 = capacity check off'})+
+       mf('Working hours a day','man.cap.hoursDay','number',{unit:'hours',hint:'Shift 8:30 to 17:30 less breaks'})+
+       mf('People who regularly work extra time','man.cap.extraPeople','number',{unit:'people'})+
+       mf('Extra hours a day they work','man.cap.extraHours','number',{unit:'hours',hint:'For example till 18:30 = 1'})+
+       mf('Working days a year','man.cap.workDays','number',{unit:'days',hint:'After weekly offs, holidays and leave'})+
+       mf('Count by calendar year (January to December) instead of financial year (April to March)','man.cap.calendar','check')+
+       mf('Only a share of the time is for projects (the rest: Level 2 support, breakdowns, maintenance, training)','man.cap.shareOn','check')+
+       mf('Share of time for projects','man.cap.sharePct','number',{unit:'%',hint:'Used only when the box above is ticked'})+'</div>'+
+       '<p class="note" id="capPrev" style="margin:4px 0 10px"></p>'+
+       '<h3 class="sub">Headcount by year (optional)</h3><p class="note" style="margin:0 0 8px">For a year when the team was a different size. Year as FY2026-27 or CY2026; a year not listed uses the numbers above.</p>'+
+       mlist('man.cap.years',[{k:'period',label:'Year',type:'text',w:110},{k:'employees',label:'Employees',type:'number'},{k:'extra',label:'People on extra time',type:'number'}],'Add a year');
   }else if(k==='hw'){
     h+='<h3 class="sub" style="margin-top:0">On-premise unit prices</h3><div class="fields">'+
       mf2('CPU per core','hw.onprem.cpu','hw.onpremB.cpu','₹')+mf2('RAM per GB','hw.onprem.ram','hw.onpremB.ram','₹')+mf2('HDD per TB','hw.onprem.hdd','hw.onpremB.hdd','₹')+
@@ -945,6 +1015,7 @@ function renderMaster(){
   paintMasterSave();
 }
 function paintMasterSave(){
+  var cp=$('#capPrev');if(cp)cp.textContent=capPreview();
   var b=$('#mSave'),s=$('#mStat');if(!b)return;
   b.disabled=!MDIRTY[MTAB];
   if(s)s.textContent=MDIRTY[MTAB]?'You have unsaved changes.':(DBSTATE==='ready'?'Saved for everyone. New estimates use these values.':'Saved on this device only.');
@@ -952,7 +1023,7 @@ function paintMasterSave(){
 async function saveMaster(key){
   var doc=clone(M[key]);
   if(DBSTATE==='ready'){
-    try{await api('saveMaster',{key:key,doc:doc});MDIRTY[key]=false;paintMasterSave();toast('Master saved');onMasterChange(true);}
+    try{await api('saveMaster',{key:key,doc:doc});MDIRTY[key]=false;paintMasterSave();if(key==='man'){capSig='';loadCapacity();}toast('Master saved. Existing estimates keep their rates: recalculate them on Approval');onMasterChange(true);}
     catch(e){toast(e.message||'Could not save');}
   }else{
     doc.updated=new Date().toISOString();
@@ -963,7 +1034,7 @@ async function saveMaster(key){
 function onMasterChange(force){
   var sig=JSON.stringify(M);
   if(!force&&sig===masterSig)return;
-  masterSig=sig;
+  masterSig=sig;if(typeof RC!=='undefined'&&RC){RC.plan=null;RC.done=null;}
   if(!S.dirty&&!editingId){S=newEstimate();}
   buildWizard();
   if(PAGE==='master'&&!MDIRTY[MTAB])renderMaster();
@@ -972,30 +1043,36 @@ function onMasterChange(force){
 
 /* ================= server API, users, register ================= */
 /* api/estimator.ashx keeps the masters and the register in SQL Server and knows who is
-   signed in (Windows authentication in IIS). Only admins receive prices and costs. Without
+   signed in (company user ID, LDAP sign-in). Only admins receive prices and costs. Without
    the server (page opened as a file, server or database down) the page works as a calculator
    for whoever opens it: masters and the current estimate stay in this browser. */
 var API='api/estimator.ashx';
 var ME={id:null,name:''},ISADMIN=false,DBSTATE='wait',DBERR='',regDocs=[],NAMES={},regSig='',lastSync=0;
 var regFY='all',regView='all',APSEL=null,apSig='',apAdj='',apNote='',apCharged='';
-function api(action,body){
+function api(action,body,query){
   var o={method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-Requested-With':'XMLHttpRequest'}};
   if(body){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body);}
-  return fetch(API+'?action='+encodeURIComponent(action),o).then(function(r){
-    return r.json().catch(function(){return {};}).then(function(j){
+  return fetch(API+'?action='+encodeURIComponent(action)+(query||''),o).then(function(r){
+    var login=document.body.dataset.loginUrl;
+    if(r.status===401&&login){location.href=login+'?returnUrl='+encodeURIComponent(location.pathname+location.search);return new Promise(function(){});}
+    return r.json().catch(function(){return null;}).then(function(j){
+      /* a page that is not JSON (for example a sign-in page sent with status 200) is an error, not an empty answer */
+      if(j===null&&r.ok){var u=new Error('The server sent an unexpected reply. Reload the page or sign in again.');u.code='bad_reply';throw u;}
+      j=j||{};
       if(!r.ok||j.error){var e=new Error((j.error&&j.error.message)||('The server answered '+r.status+'.'));e.code=(j.error&&j.error.code)||('http_'+r.status);throw e;}
       return j;
     });
   });
 }
-/* Admins see costs. While the page is still connecting nobody counts as admin, so costs never flash up. */
+/* Admins see costs. While the page is still connecting, or when the server cannot be reached ('err'), nobody counts as admin.
+   Only a page opened as a file ('off': a calculator with no server) shows everything, because there is nothing to protect. */
 function isAdmin(){return DBSTATE==='off'||(DBSTATE==='ready'&&ISADMIN);}
 function isMe(id){return !!ME.id&&!!id&&String(id).toLowerCase()===String(ME.id).toLowerCase();}
 function wfOf(d){return d.wf||'pending';}
 function findReg(id){return regDocs.filter(function(x){return x._id===id;})[0];}
 function nameOf(id){if(!id)return 'Someone';if(isMe(id))return 'you';var p=NAMES[id];return (p&&p.name)||id;}
 function realName(id){if(!id)return '';var p=NAMES[id];return (p&&p.name)||id;}
-function applyMe(me){me=me||{};ME={id:me.id||null,name:me.name||''};var was=ISADMIN;ISADMIN=!!me.isAdmin;return was!==ISADMIN;}
+function applyMe(me){me=me||{};ME={id:me.id||null,name:me.name||'',selfVerify:!!me.selfVerify};var was=ISADMIN;ISADMIN=!!me.isAdmin;return was!==ISADMIN;}
 function applyMasters(doc){
   if(!doc)return;
   MKEYS.forEach(function(k){if(doc[k]&&!MDIRTY[k])mergeM(k,doc[k]);});
@@ -1005,33 +1082,48 @@ function applyRegister(reg){
   reg=reg||{};
   var sig=JSON.stringify(reg);
   if(sig===regSig)return;
-  regSig=sig;regDocs=reg.projects||[];NAMES=reg.names||{};
-  renderAppr();fillPvSel();updateBanner();
+  regSig=sig;regDocs=reg.projects||[];NAMES=reg.names||{};if(reg.sig)regServerSig=reg.sig;
+  renderAppr();fillPvSel();updateBanner();loadCapacity();capSig='';if(STEP==='review')checkCapacity();
   if(PAGE==='print')paintPrint();
 }
+/* Each request for server data gets a number: a slower, older answer that arrives after a newer one is ignored. */
+var dataSeq=0,pollStarted=false,regServerSig='';   /* regServerSig: the server's signature of the register this page holds */
 function loadRegister(){
   if(DBSTATE!=='ready')return;
-  api('projects').then(applyRegister,function(e){toast(e.message||'Could not refresh the register');});
+  var my=++dataSeq;
+  /* with the signature, an unchanged register comes back as a few bytes instead of every estimate */
+  api('projects',null,regServerSig?'&sig='+encodeURIComponent(regServerSig):'').then(function(r){if(my===dataSeq&&!r.unchanged)applyRegister(r);},function(e){toast(e.message||'Could not refresh the register');});
 }
 function refreshAll(){
   if(DBSTATE!=='ready'||Date.now()-lastSync<15000)return;
   lastSync=Date.now();
+  var my=++dataSeq;
   api('init').then(function(r){
+    if(my!==dataSeq)return;
     var changed=applyMe(r.me);applyMasters(r.masters);applyRegister(r.register);
     if(changed)roleChanged();else if(PAGE==='master'&&!MDIRTY[MTAB])renderMaster();
   },function(){});
 }
 function initDb(){
   if(location.protocol==='file:'){DBSTATE='off';DBERR='the page was opened as a file, not from the web server.';onMasterChange(true);roleChanged();return;}
+  var my=++dataSeq;
   api('init').then(function(r){
+    if(my!==dataSeq)return;
     DBSTATE='ready';lastSync=Date.now();
     applyMe(r.me);applyMasters(r.masters);applyRegister(r.register);
     roleChanged();
-    setInterval(function(){if(!document.hidden)loadRegister();},60000);
-    document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshAll();});
+    if(!pollStarted){
+      pollStarted=true;
+      setInterval(function(){if(!document.hidden)loadRegister();},60000);
+      document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshAll();});
+    }
   }).catch(function(e){
-    DBSTATE='off';DBERR=(e&&e.message)||'the page cannot reach the server.';
-    onMasterChange(true);roleChanged();
+    /* The server did not answer properly (or its answer could not be used): no admin screens, and try again in 30 seconds */
+    DBSTATE='err';DBERR=(e&&e.message)||'the page cannot reach the server.';
+    ME={id:null,name:'',selfVerify:false};ISADMIN=false;
+    onMasterChange(true);roleChanged();renderAppr();
+    toast('The register is not available: '+DBERR);
+    setTimeout(initDb,30000);
   });
 }
 function updateBanner(){
@@ -1048,54 +1140,234 @@ function stateOf(d){var st=hydrate(d.state||'{}');if(d.costed===false&&isAdmin()
 function savedState(st){var c=clone(st);c.reg.reply='';c.dirty=false;return JSON.stringify(c);}
 /* Cost figures recorded in the register (admins only) and value creation (everyone) */
 function figuresOf(st,R){
-  var f={personDays:Math.round(R.pd*10)/10,team:R.headcount,valueYearly:Math.round(R.val.yearly),valueOnce:Math.round(R.val.once)};
+  var f={personDays:Math.round(R.pd*10)/10,team:R.headcount,valueYearly:Math.round(R.val.yearly),valueOnce:Math.round(R.val.once),
+    supportDaysYearly:Math.round((R.supportDays||0)*10)/10,supportYears:R.supportDays>0?R.H:0};
   if(isAdmin())Object.assign(f,{value:Math.round(recordValue(st,R)),valueB:Math.round(baseValue(st.reg.kind,R.b)),charged:Math.round(+st.reg.charged||0),
     oneTime:Math.round(R.oneTotal),oneTimeB:Math.round(R.b.oneTotal),yearly:Math.round(R.steady.total),yearlyB:Math.round(R.b.steady.total)});
   return f;
 }
-function submitEntry(st,R,editId,reply){
+function submitEntry(st,R,editId,reply,capacityReason){
   var r=st.reg;
   var entry=Object.assign({key:slug(st.name)+'_'+r.fy+'_'+r.kind,name:st.name||'',type:st.type,model:st.model,fy:r.fy,kind:r.kind,status:r.status,
-    department:st.q.to||'',note:r.note||'',state:savedState(st)},figuresOf(st,R));
-  return api('submitProject',{id:editId||'',entry:entry,reply:String(reply||'')});
+    department:st.q.to||'',note:r.note||'',start:r.start||'',end:r.end||'',state:savedState(st)},figuresOf(st,R));
+  return api('submitProject',{id:editId||'',entry:entry,reply:String(reply||''),capacityReason:capacityReason||''});
 }
+/* ================= team capacity ================= */
+/* The server works out the hours (CapacityRepository): this page asks it what the estimate on screen would use, by year,
+   and shows it before Submit. Over capacity: nobody can submit, except an admin who gives a reason. */
+var CAP=null,capSig='',capTimer=0,CAPSUM=null;
+function capEntry(){
+  var r=S.reg,f=figuresOf(S,LAST||calc2(S));
+  return {key:slug(S.name)+'_'+r.fy+'_'+r.kind,fy:r.fy,start:r.start||'',end:r.end||'',personDays:f.personDays,supportDaysYearly:f.supportDaysYearly,supportYears:f.supportYears};
+}
+function checkCapacity(){
+  if(DBSTATE!=='ready'||!ME.id){CAP=null;paintCapacity();return;}
+  var e=capEntry(),sig=JSON.stringify([editingId||'',e]);
+  if(sig===capSig){paintCapacity();return;}
+  clearTimeout(capTimer);
+  capTimer=setTimeout(function(){
+    capSig=sig;
+    api('checkCapacity',{id:editingId||'',entry:e}).then(function(r){if(capSig===sig){CAP=r;paintCapacity();}},function(err){CAP={error:err.message};paintCapacity();});
+  },350);
+}
+function hrs(n){return num(Math.round(n||0))+' h';}
+function capBar(y){
+  var cap=Math.max(1,y.capacity),b=Math.min(100,y.booked/cap*100),n=Math.min(100-b,y.need/cap*100);
+  return '<div class="capbar'+(y.over?' over':'')+(y.booked>y.capacity?' full':'')+'" role="img" aria-label="'+esc(y.label+': '+hrs(y.booked)+' registered and '+hrs(y.need)+' for this project, of '+hrs(y.capacity))+'"><i class="b" style="width:'+b.toFixed(1)+'%"></i><i class="n" style="width:'+Math.max(0,n).toFixed(1)+'%"></i></div>';
+}
+function paintCapacity(){
+  var box=$('#capBox');if(!box)return;
+  var btn=$('#saveReg');
+  if(btn){btn.disabled=false;btn.textContent='Submit for verification';}
+  if(DBSTATE!=='ready'||!ME.id){box.innerHTML='<p class="note">The capacity check runs when the register is connected.</p>';return;}
+  if(!CAP){box.innerHTML='<p class="note">Checking the team\'s capacity…</p>';return;}
+  if(CAP.error){box.innerHTML='<p class="note">The capacity could not be checked: '+esc(CAP.error)+'. The server checks again when you submit.</p>';return;}
+  if(!CAP.on){box.innerHTML='<p class="note">The capacity check is off'+(isAdmin()?': enter the number of employees in Masters &gt; Manpower &gt; Team capacity.':'.')+'</p>';return;}
+  var h=CAP.periods.map(function(y){
+    var left=y.capacity-y.booked;
+    return '<div class="caprow"><div class="capl"><b>'+esc(y.label)+'</b><span>'+hrs(y.capacity)+' available for projects · '+hrs(y.booked)+' already registered · this project '+hrs(y.need)+'</span></div>'+capBar(y)+
+      '<div class="capr'+(y.over?' over':'')+'">'+(y.over?hrs(y.overBy)+' over':hrs(left-y.need)+' left')+'</div></div>';
+  }).join('');
+  if(CAP.over){
+    h+='<p class="alert warn"><b>This project goes beyond the time the team has.</b> Reduce the effort or move the dates'+(isAdmin()?', or save it over capacity with a reason (kept in the entry\'s history).':'; an admin can save it over capacity.')+'</p>';
+    if(isAdmin())h+='<label class="f wide"><span class="fl">Reason to save over capacity</span><textarea id="capReason" rows="2" maxlength="300" placeholder="For example: extra contract staff for this project"></textarea></label>';
+    if(btn){if(isAdmin())btn.textContent='Save over capacity';else btn.disabled=true;}
+  }
+  box.innerHTML=h;
+}
+/* the capacity of each year, for the Approval page (admins) */
+function loadCapacity(){
+  if(DBSTATE!=='ready'||!isAdmin())return;
+  api('capacity').then(function(r){CAPSUM=r;if(PAGE==='appr')renderAppr();},function(){CAPSUM=null;});
+}
+function capPanel(){
+  if(!CAPSUM)return '';
+  if(!CAPSUM.on)return '<p class="note">Team capacity check is off: enter the number of employees in Masters &gt; Manpower &gt; Team capacity.</p>';
+  var cur=CAPSUM.periods.filter(function(y){return y.booked>0||y.key===CAPSUM.current;});
+  return '<div class="cappanel"><h3 class="sub" style="margin:0 0 6px">Team capacity by '+(CAPSUM.calendar?'calendar':'financial')+' year</h3>'+cur.map(function(y){
+    var pct=y.capacity>0?Math.round(y.booked/y.capacity*100):0;
+    return '<div class="caprow"><div class="capl"><b>'+esc(y.label)+'</b><span>'+hrs(y.booked)+' registered of '+hrs(y.capacity)+'</span></div>'+capBar({capacity:y.capacity,booked:y.booked,need:0,over:y.booked>y.capacity,label:y.label})+
+      '<div class="capr'+(y.booked>y.capacity?' over':'')+'">'+pct+'%</div></div>';}).join('')+'</div>';
+}
+/* Masters: what the Team capacity settings give for one year */
+function capPreview(){
+  var c=M.man.cap||{},cal=!!c.calendar,now=new Date(),y=cal?now.getFullYear():(now.getMonth()>=3?now.getFullYear():now.getFullYear()-1);
+  var key=cal?'CY'+y:'FY'+y+'-'+String((y+1)%100).padStart(2,'0');
+  var row=(c.years||[]).filter(function(r){return String(r.period||'').toUpperCase()===key;})[0];
+  var emp=row?+row.employees||0:+c.employees||0,ex=row?+row.extra||0:+c.extraPeople||0;
+  var h=(emp*(+c.hoursDay||0)+ex*(+c.extraHours||0))*(+c.workDays||0),share=c.shareOn?Math.max(0,Math.min(100,+c.sharePct||0)):100;
+  if(!emp&&!(c.years||[]).length)return 'The capacity check is off until the number of employees is entered.';
+  return (cal?'Calendar year ':'FY ')+key.slice(2)+': ('+num(emp)+' × '+num(+c.hoursDay||0,1)+' h + '+num(ex)+' × '+num(+c.extraHours||0,1)+' h) × '+num(+c.workDays||0)+' days = '+hrs(h)+
+    (c.shareOn?', of which '+num(share)+'% for projects = '+hrs(h*share/100):', all of it for projects')+'.';
+}
+
+var BUSY=false;   /* one save, verify or send-back at a time: a double click must not send it twice */
 async function saveReg(){
+  if(BUSY)return;
   if(DBSTATE!=='ready'){toast('The register is not available: '+DBERR);return;}
-  if(!ME.id){toast('Sign in with your Windows account to submit entries');return;}
+  if(!ME.id){toast('Sign in to submit entries');return;}
   if(!String(S.name||'').trim()){toast('Enter the project name in Basics');STEP='basics';update();return;}
+  var capReason='';
+  if(CAP&&CAP.over){
+    if(!isAdmin()){toast('This project goes over the team\'s capacity: reduce the effort or change the dates, or ask an admin');return;}
+    capReason=String(($('#capReason')||{}).value||'').trim();
+    if(capReason.length<10){toast('Give a reason (at least 10 characters) to save over capacity');var cr=$('#capReason');if(cr)cr.focus();return;}
+  }
+  BUSY=true;
   try{
-    await submitEntry(S,LAST,editingId,S.reg.reply);
-    editingId=null;editingWf='';S.reg.reply='';
-    update();toast('Submitted for verification');loadRegister();
-  }catch(e){toast(e.message||'Could not submit');}
+    await submitEntry(S,LAST,editingId,S.reg.reply,capReason);
+    editingId=null;editingWf='';S.reg.reply='';capSig='';
+    update();toast(capReason?'Submitted over capacity; the reason is kept in its history':'Submitted for verification');loadRegister();loadCapacity();
+  }catch(e){toast(e.message||'Could not submit');if(e.code==='over_capacity'){capSig='';checkCapacity();}}
+  finally{BUSY=false;}
 }
 async function verifyReg(id){
   var d=findReg(id);
-  if(DBSTATE!=='ready'||!d)return;
+  if(BUSY||DBSTATE!=='ready'||!d)return;
   if(!isAdmin()){toast('Only admins can verify entries');return;}
-  if(isMe(d.by)){toast('Another admin needs to verify your entry');return;}
+  if(isMe(d.by)&&!ME.selfVerify){toast('Another admin needs to verify your entry');return;}
   var st=stateOf(d);
   if(apCharged!=='')st.reg.charged=Math.max(0,+apCharged||0);
   var R=calc2(st),costing=Object.assign(figuresOf(st,R),{state:savedState(st)});
-  var adj=Math.round(+apAdj||0),note=apNote.trim();
+  var adj=Math.max(0,Math.round(+apAdj||0)),note=apNote.trim();
   if(adj>0&&adj!==costing.value&&!note){toast('Add a comment explaining the adjusted value');return;}
+  BUSY=true;
   try{
     await api('verifyProject',{id:id,updated:d.updated||'',costing:costing,adjustedValue:adj,comment:note});
     apAdj='';apNote='';apCharged='';toast('Verified. Entry is final.');
   }catch(e){toast(e.message||'Could not verify');}
+  finally{BUSY=false;}
   loadRegister();
 }
 async function sendBack(id){
   var d=findReg(id),text=apNote.trim();
-  if(DBSTATE!=='ready'||!d)return;
+  if(BUSY||DBSTATE!=='ready'||!d)return;
+  if(!isAdmin()){toast('Only admins can send entries back');return;}
   if(!text){toast('Say what information is needed');return;}
-  if(isMe(d.by)){toast('Another admin needs to review your entry');return;}
+  if(isMe(d.by)&&!ME.selfVerify){toast('Another admin needs to review your entry');return;}
+  BUSY=true;
   try{
     await api('sendBack',{id:id,updated:d.updated||'',comment:text});
     apAdj='';apNote='';apCharged='';toast('Sent back to the submitter');
   }catch(e){toast(e.message||'Could not send back');}
+  finally{BUSY=false;}
   loadRegister();
 }
+/* ================= recalculate with the current masters (admins) =================
+   An estimate keeps the rates it was made with. Recalculating copies the current master rates, prices and loadings into it (applyRates);
+   the quotation details, team, sizing, quantities, benefits and the charged amount stay. Costs exist only in this page, so the new figures
+   are worked out here and sent to the server (recalcProject), which records them and writes the old and new cost to the history. */
+var RC={pend:true,ver:true,benefits:false,open:false,plan:null,done:null};
+function recalcState(st,withBenefits){
+  var q=clone(st.q);
+  applyRates(st);
+  st.q=q;
+  if(withBenefits)st.value.items.forEach(function(it){
+    var c=M.val.cats.filter(function(x){return x.id===it.cat;})[0];
+    if(c&&it.unit===c.unit)it.rate=+c.rate||0;
+  });
+  return st;
+}
+/* What recalculating one register entry would do: {d, skip} or {d, st, f, oldV, newV, oldB, newB, changed} */
+function recalcPlan(d){
+  if(!d.state)return {d:d,skip:'No saved estimate'};
+  if(wfOf(d)==='info')return {d:d,skip:'Sent back to the submitter'};
+  if(d.valueOriginal)return {d:d,skip:'Value adjusted by the verifier'};
+  var st=recalcState(hydrate(d.state),RC.benefits),f=figuresOf(st,calc2(st)),r=Math.round;
+  var oldV=r(+d.value||0),oldB=r(valB(d));
+  var changed=f.value!==oldV||f.valueB!==oldB||f.oneTime!==r(+d.oneTime||0)||f.yearly!==r(+d.yearly||0)||f.oneTimeB!==r(+d.oneTimeB||0)||f.yearlyB!==r(+d.yearlyB||0);
+  return {d:d,st:st,f:f,oldV:oldV,newV:f.value,oldB:oldB,newB:f.valueB,changed:changed};
+}
+function postRecalc(p){return api('recalcProject',{id:p.d._id,updated:p.d.updated||'',costing:Object.assign({},p.f,{state:savedState(p.st)})});}
+async function recalcEntry(id){
+  var d=findReg(id);
+  if(BUSY||DBSTATE!=='ready'||!d)return;
+  if(!isAdmin()){toast('Only admins can recalculate entries');return;}
+  var p=recalcPlan(d);
+  if(p.skip){toast('Not recalculated: '+p.skip.toLowerCase());return;}
+  if(!p.changed){toast('Already uses the current masters');return;}
+  BUSY=true;
+  try{await postRecalc(p);toast('Recalculated: '+inr(p.oldV)+' to '+inr(p.newV));}
+  catch(e){toast(e.message||'Could not recalculate');}
+  finally{BUSY=false;}
+  loadRegister();
+}
+function rcInScope(d){
+  var w=wfOf(d);
+  return (regFY==='all'||d.fy===regFY)&&((w==='pending'&&RC.pend)||(w==='verified'&&RC.ver));
+}
+function rcPreview(){
+  RC.done=null;
+  RC.plan=regDocs.filter(rcInScope).map(recalcPlan);
+}
+async function rcApply(){
+  if(BUSY||!RC.plan)return;
+  var todo=RC.plan.filter(function(p){return p.changed;}),ok=0,fails=[];
+  if(!todo.length)return;
+  BUSY=true;renderAppr();
+  for(var i=0;i<todo.length;i++){
+    var m=$('#rcMsg');if(m)m.textContent='Recalculating '+(i+1)+' of '+todo.length+'…';
+    try{await postRecalc(todo[i]);ok++;}
+    catch(e){fails.push({name:todo[i].d.name,fy:todo[i].d.fy,why:(e&&e.message)||'The server did not accept it.'});}
+  }
+  BUSY=false;RC.plan=null;RC.done={ok:ok,fails:fails};
+  renderAppr();loadRegister();
+}
+function rcPanel(){
+  var scope=regFY==='all'?'all financial years':'FY '+regFY+' (change the year filter above)';
+  var h='<details class="rc" id="rcBox"'+(RC.open?' open':'')+'><summary>Recalculate with the current masters</summary>'+
+    '<p class="note" style="margin:6px 0">An estimate keeps the rates it was made with, so a change on the Masters page does not reach entries already costed. Here the current master rates, prices and loadings are applied again: '+
+    'the team, sizing, quantities, benefits, charged amount and quotation details stay. Entries sent back to their submitter, and verified entries whose value the verifier adjusted, are left alone. Every change is written to the entry\'s history.</p>'+
+    '<div class="ctl"><label class="chk"><input type="checkbox" id="rcPend"'+(RC.pend?' checked':'')+'> Awaiting verification</label>'+
+    '<label class="chk"><input type="checkbox" id="rcVer"'+(RC.ver?' checked':'')+'> Verified</label>'+
+    '<label class="chk"><input type="checkbox" id="rcBen"'+(RC.benefits?' checked':'')+'> Also reset benefit rates to the Value creation master</label></div>'+
+    '<p class="note" style="margin:6px 0">Applies to '+esc(scope)+'.</p>'+
+    '<div class="actions" style="margin-top:6px"><button type="button" class="btn" id="rcPreview"'+(BUSY?' disabled':'')+'>Preview the changes</button></div>'+
+    '<p id="rcMsg" class="note" role="status"></p>';
+  if(RC.done){
+    h+='<p class="alert'+(RC.done.fails.length?' warn':'')+'"><b>'+RC.done.ok+' entr'+(RC.done.ok===1?'y':'ies')+' recalculated'+(RC.done.fails.length?', '+RC.done.fails.length+' not':'')+'.</b>'+
+      RC.done.fails.slice(0,10).map(function(f){return '<br>'+esc(f.name)+' (FY '+esc(f.fy)+'): '+esc(f.why);}).join('')+(RC.done.fails.length>10?'<br>and '+(RC.done.fails.length-10)+' more':'')+'</p>';
+  }
+  if(RC.plan){
+    var ch=RC.plan.filter(function(p){return p.changed;}),skip=RC.plan.filter(function(p){return p.skip;}),same=RC.plan.length-ch.length-skip.length;
+    var reasons={};skip.forEach(function(p){reasons[p.skip]=(reasons[p.skip]||0)+1;});
+    var sk=Object.keys(reasons).map(function(k){return reasons[k]+' '+k.toLowerCase();});
+    h+='<p class="note" style="margin:6px 0"><b>'+ch.length+'</b> to change, '+same+' already up to date'+(skip.length?', '+skip.length+' left alone ('+esc(sk.join('; '))+')':'')+'.</p>';
+    if(ch.length){
+      ch.sort(function(a,b){return Math.abs(b.newV-b.oldV)-Math.abs(a.newV-a.oldV);});
+      var t0=0,t1=0,b0=0,b1=0,nv=0;
+      ch.forEach(function(p){t0+=p.oldV;t1+=p.newV;b0+=p.oldB;b1+=p.newB;if(wfOf(p.d)==='verified')nv++;});
+      h+='<div class="tw"><table class="dual"><thead><tr><th>Project</th><th>Year</th><th>State</th><th class="num">CA cost now</th><th class="num">CA cost recalculated</th><th class="num">Difference</th><th class="num">Benchmark now</th><th class="num">Benchmark recalculated</th></tr></thead><tbody>'+
+        ch.slice(0,200).map(function(p){var dv=p.newV-p.oldV;return '<tr><td>'+esc(p.d.name||'')+'</td><td>'+esc(p.d.fy||'')+'</td><td>'+esc(WF[wfOf(p.d)]||'')+'</td><td class="num">'+inr(p.oldV)+'</td><td class="num"><b>'+inr(p.newV)+'</b></td><td class="num '+(dv>0?'neg':'sv')+'">'+(dv>0?'+':'')+inr(dv).replace('₹-','-₹')+'</td><td class="num">'+inr(p.oldB)+'</td><td class="num">'+inr(p.newB)+'</td></tr>';}).join('')+
+        (ch.length>200?'<tr><td colspan="8">and '+(ch.length-200)+' more entries (all are recalculated)</td></tr>':'')+
+        '<tr class="tot"><td colspan="3">Total of '+ch.length+' entr'+(ch.length===1?'y':'ies')+'</td><td class="num">'+inr(t0)+'</td><td class="num">'+inr(t1)+'</td><td class="num">'+(t1-t0>0?'+':'')+inr(t1-t0).replace('₹-','-₹')+'</td><td class="num">'+inr(b0)+'</td><td class="num">'+inr(b1)+'</td></tr></tbody></table></div>'+
+        '<div class="actions"><button type="button" class="btn primary" id="rcApply"'+(BUSY?' disabled':'')+'>Recalculate these '+ch.length+' entr'+(ch.length===1?'y':'ies')+'</button></div>'+
+        (nv?'<p class="note">'+nv+' of them '+(nv===1?'is':'are')+' verified: their recorded cost and the reports change. Tap the button twice to confirm.</p>':'<p class="note">Tap the button twice to confirm.</p>');
+    }
+  }
+  return h+'</details>';
+}
+
 function editEntry(id){
   var d=findReg(id);
   if(!d||!d.state){toast('No saved estimate in this entry');return;}
@@ -1113,14 +1385,15 @@ function copyEntry(id){
   buildWizard();STEP='basics';gotoPage('reg');
   toast('Loaded as a copy. Change the year or record type, then submit.');
 }
-function csvCell(v){return '"'+String(v==null?'':v).replace(/"/g,'""')+'"';}
+/* Text that starts with = + - @ (or a tab / return) would be run as a formula by Excel: a leading ' makes it plain text. Plain numbers are left alone. */
+function csvCell(v){var t=String(v==null?'':v);if(/^[=+\-@\t\r]/.test(t)&&!/^-?\d+(\.\d+)?$/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';}
 function download(blob,name){
   var a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);
 }
 function exportReg(){
-  var rows=regDocs.filter(function(d){return wfOf(d)==='verified';}).sort(function(a,b){return String(b.fy).localeCompare(String(a.fy))||String(a.name).localeCompare(String(b.name));});
+  var rows=regDocs.filter(function(d){return wfOf(d)==='verified'&&(regFY==='all'||d.fy===regFY);}).sort(function(a,b){return String(b.fy).localeCompare(String(a.fy))||String(a.name).localeCompare(String(b.name));});
   var head=['RegisterId','FinYear','Kind','DeliveryModel','Status','ProjectName','ProjectType','Department','ValueINR','BenchmarkValueINR','ChargedINR','OneTimeINR','BenchmarkOneTimeINR','YearlyRunINR','BenchmarkYearlyRunINR','PersonDays','TeamSize','ValueCreatedYearlyINR','ValueCreatedOneTimeINR','Note','SubmittedBy','VerifiedBy','VerifiedAt'];
   var lines=[head.join(',')].concat(rows.map(function(d){
     return [d._id,d.fy,d.kind,d.model||'',d.status,d.name,d.type,d.department,d.value,valB(d),d.charged,d.oneTime,d.oneTimeB!=null?d.oneTimeB:d.oneTime,d.yearly,d.yearlyB!=null?d.yearlyB:d.yearly,d.personDays,d.team,d.valueYearly,d.valueOnce,d.note,realName(d.by),realName(d.verifiedBy),d.verifiedAt].map(csvCell).join(',');
@@ -1138,7 +1411,7 @@ function wfLine(d){
 }
 function wfTag(d){var w=wfOf(d);return '<span class="tag '+(w==='verified'?'ok':(w==='info'?'warn':'wait'))+'">'+esc(WF[w])+'</span>';}
 function entryRow(d){
-  var w=wfOf(d),mine=isMe(d.by),canReview=!!ME.id&&!mine&&isAdmin();
+  var w=wfOf(d),mine=isMe(d.by),canReview=!!ME.id&&(!mine||ME.selfVerify)&&isAdmin();
   var dup=w!=='verified'&&regDocs.filter(function(x){return x.key&&x.key===d.key&&wfOf(x)!=='verified';}).length>1;
   var acts=actBtn('open',d._id,(w==='pending'&&canReview)?'Review':'Open',(w==='pending'&&canReview)?'ok':'');
   if(mine&&w!=='verified')acts+=actBtn('edit',d._id,'Edit')+actBtn('del',d._id,'Delete','del');
@@ -1159,12 +1432,12 @@ function myRow(d){
     '<td class="num">'+num(+d.personDays||0,0)+'</td><td class="num">'+inr(+d.valueYearly||0)+'</td><td style="white-space:nowrap">'+acts+'</td></tr>';
 }
 function renderMine(){
-  var h='<div class="reg-head"><h2 style="margin:0;font-size:24px;font-weight:600">My entries</h2></div>';
-  if(!ME.id)return h+'<p class="empty">Sign in with your Windows account to see your entries.</p>';
-  h+='<p class="note" style="margin:0 0 6px">Entries you have submitted. An admin works out the cost and verifies each one.</p>';
+  var h='<div class="reg-head"><h2 style="margin:0;font-size:22px;font-weight:600">Your entries</h2></div>';
+  if(!ME.id)return h+'<p class="empty">Sign in to see your entries.</p>';
+  h+='<p class="note" style="margin:0 0 6px">Entries you have submitted: open one to see it, or edit it until an admin verifies it. To register a new project, use the steps below.</p>';
   var back=regDocs.filter(function(d){return wfOf(d)==='info';}).length;
-  if(back)h+='<p class="alert warn"><b>'+back+' of your entr'+(back===1?'y needs':'ies need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
-  if(!regDocs.length)return h+'<p class="empty">Nothing submitted yet. Register a project on the Registration page.</p>';
+  if(back)h+='<p class="alert warn"><b>'+back+' of your entries '+(back===1?'needs':'need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
+  if(!regDocs.length)return h+'<p class="empty">Nothing submitted yet. Register your first project with the steps below.</p>';
   var vy=0,vo=0;regDocs.forEach(function(d){vy+=(+d.valueYearly||0);vo+=(+d.valueOnce||0);});
   h+='<div class="chips"><div class="chip"><b>'+regDocs.length+'</b><span>Entries</span></div><div class="chip"><b>'+short(vy)+'</b><span>Value created per year</span></div><div class="chip"><b>'+short(vo)+'</b><span>One-time value</span></div></div>';
   var rank={info:0,pending:1,verified:2};
@@ -1174,6 +1447,7 @@ function renderMine(){
 function renderAppr(){
   var box=$('#apbox');if(!box)return;
   var h='';
+  placeMine();
   if(DBSTATE==='ready'&&!isAdmin()){box.innerHTML=renderMine();renderDetail();return;}
   h='<div class="reg-head"><h2 style="margin:0;font-size:24px;font-weight:600">Approval</h2>';
   if(DBSTATE==='ready'){
@@ -1186,9 +1460,11 @@ function renderAppr(){
        '<select id="regView" aria-label="Show entries">'+views.map(function(v){return '<option value="'+v[0]+'"'+(v[0]===regView?' selected':'')+'>'+v[1]+'</option>';}).join('')+'</select>'+
        '<button type="button" class="btn" id="regCsv"'+(ver.length?'':' disabled')+'>Export verified (CSV)</button></div></div>';
     h+='<p class="note" style="margin:0 0 6px">Totals count verified entries only. Anyone can submit; one verification by an admin who did not submit it makes an entry final.</p>';
+    if(isAdmin()&&ME.id)h+=rcPanel();
+    if(isAdmin())h+=capPanel();
     var back=ME.id?regDocs.filter(function(d){return wfOf(d)==='info'&&isMe(d.by);}).length:0;
     var wait=ME.id?regDocs.filter(function(d){return wfOf(d)==='pending'&&!isMe(d.by);}).length:0;
-    if(back)h+='<p class="alert warn"><b>'+back+' of your entr'+(back===1?'y needs':'ies need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
+    if(back)h+='<p class="alert warn"><b>'+back+' of your entries '+(back===1?'needs':'need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
     if(wait)h+='<p class="alert"><b>'+wait+' entr'+(wait===1?'y is':'ies are')+' waiting for verification.</b></p>';
     var inFY=function(d){return regFY==='all'||d.fy===regFY;};
     var vrows=ver.filter(inFY),open=regDocs.filter(function(d){return inFY(d)&&wfOf(d)!=='verified';});
@@ -1233,15 +1509,19 @@ function renderDetail(){
   var d=APSEL?findReg(APSEL):null;
   if(!d){el.innerHTML='';apSig='';return;}
   var adm=isAdmin();
-  var sig=[APSEL,d.updated,wfOf(d),(d.log||[]).length,ME.id,d.value,adm,JSON.stringify(NAMES).length,JSON.stringify(M).length].join('|');
+  var sig=[APSEL,d.updated,wfOf(d),(d.log||[]).length,ME.id,d.value,adm,JSON.stringify(NAMES).length,JSON.stringify(M).length,RC.benefits].join('|');
   if(sig===apSig)return;
   apSig=sig;
-  var w=wfOf(d),mine=isMe(d.by),canReview=adm&&!!ME.id&&!mine&&w==='pending';
-  var logTxt={submit:'Submitted',reply:'Replied',info:'Sent back',verify:'Verified'};
+  var w=wfOf(d),mine=isMe(d.by),canReview=adm&&!!ME.id&&(!mine||ME.selfVerify)&&w==='pending';
+  var logTxt={submit:'Submitted',reply:'Replied',info:'Sent back',verify:'Verified',recalc:'Recalculated'};
   var h='<div class="res detail"><div class="dh"><h2>'+esc(d.name||'')+'</h2><span><span class="tag">'+esc(KIND[d.kind]||'')+'</span> <span class="tag">FY '+esc(d.fy||'')+'</span> '+wfTag(d)+'</span></div>';
   if(adm)h+=d.costed===false?'<p class="alert">Submitted without costs. The figures below use the current masters and are recorded when you verify.</p>':
     '<p class="note" style="margin:0 0 6px">Recorded: Central Automation '+inr(+d.value||0)+(d.valueOriginal?' (adjusted from '+inr(d.valueOriginal)+')':'')+', benchmark '+inr(valB(d))+'. Charged '+inr(+d.charged||0)+(d.note?'. Note: '+esc(d.note):'')+'</p>';
   else if(d.note)h+='<p class="note" style="margin:0 0 6px">Note: '+esc(d.note)+'</p>';
+  if(adm&&d.state&&(w==='pending'||w==='verified')){
+    var rn=recalcPlan(d);
+    if(rn.changed)h+='<p class="alert">With the current masters this would cost Central Automation <b>'+inr(rn.newV)+'</b> (recorded '+inr(rn.oldV)+'), benchmark '+inr(rn.newB)+' (recorded '+inr(rn.oldB)+').</p>';
+  }
   h+='<ol class="log">'+(d.log||[]).map(function(l){return '<li><b>'+esc(nameOf(l.by))+'</b> '+esc((logTxt[l.t]||l.t).toLowerCase())+(l.text?': '+esc(l.text):'')+' <span style="color:var(--muted)">'+esc(fmtDT(l.at))+'</span></li>';}).join('')+'</ol>';
   var st=null;
   if(d.state){st=stateOf(d);var R=calc2(st);h+=adm?resultsHTML(st,R):reviewHTML(st,R);}
@@ -1259,10 +1539,15 @@ function renderDetail(){
     if(adm&&d.state&&w==='verified')h+='<button type="button" class="btn primary" data-act="printit" data-id="'+esc(d._id)+'">Open for print</button>';
     if(d.state)h+='<button type="button" class="btn" data-act="copy" data-id="'+esc(d._id)+'">Use as a copy</button>';
     h+='</div>';
-    if(!ME.id)h+='<p class="note">Sign in with your Windows account to verify or edit entries.</p>';
-    else if(w==='pending'&&mine)h+='<p class="note">'+(adm?'Another admin':'An admin')+' needs to verify your entry.</p>';
+    if(!ME.id)h+='<p class="note">Sign in to verify or edit entries.</p>';
+    else if(w==='pending'&&mine&&!ME.selfVerify)h+='<p class="note">'+(adm?'Another admin':'An admin')+' needs to verify your entry.</p>';
   }
-  h+='<div class="actions"><button type="button" class="lnk" data-act="close" data-id="">Close</button></div></div>';
+  var rcBtn='';
+  if(adm&&d.state&&(w==='pending'||w==='verified')){
+    var rp=recalcPlan(d);
+    if(rp.changed)rcBtn='<button type="button" class="btn" data-act="recalc" data-id="'+esc(d._id)+'">Recalculate with the current masters</button>';
+  }
+  h+='<div class="actions">'+rcBtn+'<button type="button" class="lnk" data-act="close" data-id="">Close</button></div></div>';
   el.innerHTML=h;
 }
 
@@ -1271,7 +1556,6 @@ var PVID='draft',PVSTATE=null;
 function PV(){return (PVID==='draft'||!PVSTATE)?S:PVSTATE;}
 function pvStamp(){
   if(PVID==='draft')return 'DRAFT: not submitted';
-  if(PVID.indexOf('up:')===0)return 'DRAFT: from Excel, not submitted';
   var d=findReg(PVID);
   if(!d)return '';
   return wfOf(d)==='verified'?'VERIFIED':'DRAFT: awaiting verification';
@@ -1280,15 +1564,13 @@ function fillPvSel(){
   var sel=$('#pvSel');if(!sel)return;
   var list=regDocs.filter(function(d){return d.state;}).sort(function(a,b){var ra=wfOf(a)==='verified'?0:1,rb=wfOf(b)==='verified'?0:1;return ra-rb||String(b.fy).localeCompare(String(a.fy))||String(a.name).localeCompare(String(b.name));});
   sel.innerHTML='<option value="draft">Current registration (unsaved draft)</option>'+
-    UPL.map(function(u,i){return u.st?'<option value="up:'+i+'">'+esc('Excel: '+(u.st.name||u.file)+' ('+u.file+')')+'</option>':'';}).join('')+
     list.map(function(d){return '<option value="'+esc(d._id)+'">'+esc((d.name||'')+', FY '+d.fy+', '+(KIND[d.kind]||d.kind)+' ('+WF[wfOf(d)]+')')+'</option>';}).join('');
-  if(PVID.indexOf('up:')===0?!UPL[+PVID.slice(3)]:(PVID!=='draft'&&!findReg(PVID))){PVID='draft';PVSTATE=null;}
+  if(PVID!=='draft'&&!findReg(PVID)){PVID='draft';PVSTATE=null;}
   sel.value=PVID;
 }
 function selectPV(id){
   PVID=id;PVSTATE=null;
-  if(id.indexOf('up:')===0){var u=UPL[+id.slice(3)];if(u&&u.st)PVSTATE=u.st;else PVID='draft';}
-  else if(id!=='draft'){var d=findReg(id);if(d&&d.state){PVSTATE=stateOf(d);}else{PVID='draft';}}
+  if(id!=='draft'){var d=findReg(id);if(d&&d.state){PVSTATE=stateOf(d);}else{PVID='draft';}}
   paintPrint();
 }
 function paintPrint(fromField){
@@ -1309,13 +1591,13 @@ function doPrint(){
   try{window.print();}catch(err){document.title=old;toast('Use your browser menu: Print, then Save as PDF');}
 }
 
-/* ================= Excel template and upload (admins) =================
+/* ================= Excel template and reading a filled sheet =================
    The team fills ONE sheet, one row per project, with no prices: the team is a head-count,
-   value creation is up to three benefits with a quantity per year. An admin uploads the
-   filled workbook and gets the costs at once, worked out with the current masters.
+   value creation is up to three benefits with a quantity per year. The upload page
+   (project_upload.aspx, assets/js/upload.js) uses the functions below through window.CAEstimate.xl
+   to make the template and to read a filled workbook; the costs come from calc2 as everywhere.
    The same sheet saved as CSV loads straight into SQL Server with
    database\05_import_projects_csv.sql, so keep the two column lists in step. */
-var UPL=[];
 var XL_YESNO=[['yes','Yes'],['no','No']];
 var XL_CX=[['low','Low'],['std','Standard'],['high','High'],['vhigh','Very high']];
 var XL_HINT='Required';   // the hint under "Project name"; that row is not a project
@@ -1355,12 +1637,13 @@ function xlCols(){
   ];
   [1,2,3].forEach(function(n){cols.push(['Benefit '+n,'val.'+n+'.cat','list',benefitOpts],['Benefit '+n+' per year','val.'+n+'.qty','number']);});
   cols.push(['One-time value (₹)','val.once','number'],['Note','reg.note','text']);
+  cols.push(['Start date','reg.start','date'],['End date','reg.end','date']);   // optional: a sheet made before these columns reads without them
   return cols;
 }
 function xlHint(c,d0){
   var k=c[1],o=c[3]?c[3]():null,lab=function(code){var h=(o||[]).filter(function(x){return x[0]===code;})[0];return h?h[1]:'';};
   var hints={name:XL_HINT,'q.prepared':'Your name','reg.fy':'Empty = this year','team.people':'Empty = no manpower','team.level':'Empty = Mid',
-    'need.hw':'Empty = Yes','infra.gpuId':'Only for AI / vision','infra.gpuCount':'Empty = 1 if a GPU model is chosen','val.once':'₹, if any','reg.note':''};
+    'need.hw':'Empty = Yes','infra.gpuId':'Only for AI / vision','infra.gpuCount':'Empty = 1 if a GPU model is chosen','val.once':'₹, if any','reg.note':'','reg.start':'dd/mm/yyyy','reg.end':'dd/mm/yyyy; empty = running'};
   if(k in hints)return hints[k];
   if(/^val\.\d\.cat$/.test(k))return 'Choose a benefit';
   if(/^val\.\d\.qty$/.test(k))return 'Quantity per year, in the unit shown';
@@ -1399,6 +1682,13 @@ function xlPick(o,v){
   var h=o.filter(function(x){var l=norm(x[1]);return l===n||norm(x[0])===n||l.replace(/^fy /,'')===n||l.replace(/\s*\(.*\)$/,'')===n;})[0];
   return h?h[0]:null;
 }
+/* An Excel date (a day number) or text dd/mm/yyyy, dd-mm-yyyy or yyyy-mm-dd -> yyyy-mm-dd, or '' */
+function xlDate(v){
+  if(typeof v==='number'&&v>20000&&v<80000)return new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5).toISOString().slice(0,10);
+  var t=String(v).trim(),m=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(t);
+  if(m)t=m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2);
+  var d=isoDate(t);return d&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d?d:'';
+}
 function xlNum(v){if(v==null||String(v).trim()==='')return null;var n=typeof v==='number'?v:parseFloat(String(v).replace(/[,₹\s]/g,''));return isFinite(n)&&n>=0?n:NaN;}
 /* book (from XlsxLite.read) -> [{file, line, st, warn} or {file, line, error}], one per project row */
 function xlParse(book,file){
@@ -1406,7 +1696,7 @@ function xlParse(book,file){
   book.names.some(function(nm){var r=book.sheets[nm]||[];if(r[0]&&norm(r[0][0])==='project name'){rows=r;return true;}return false;});
   if(!rows)throw new Error('Not the estimate template: no sheet starts with a "Project name" column.');
   var at={};rows[0].forEach(function(h,i){if(h!=null)at[norm(h)]=i;});
-  var missing=cols.filter(function(c){return !(norm(c[0]) in at);}).map(function(c){return c[0];});
+  var missing=cols.filter(function(c){return c[2]!=='date'&&!(norm(c[0]) in at);}).map(function(c){return c[0];});
   if(missing.indexOf('Project name')>=0)throw new Error('The "Project name" column is missing.');
   var out=[];
   for(var r=1;r<rows.length;r++){
@@ -1427,6 +1717,7 @@ function xlProject(cols,cell,label,missing){
     var v=cell(c),key=c[1];
     if(v==null||String(v).trim()==='')return;
     if(c[2]==='text'){put(s,key,String(v).trim());return;}
+    if(c[2]==='date'){var d=xlDate(v);if(d)put(s,key,d);else warn.push(c[0]+': "'+v+'" is not a date (use dd/mm/yyyy).');return;}
     if(c[2]==='number'){
       var n=xlNum(v);
       if(isNaN(n)){warn.push(c[0]+': "'+v+'" is not a number.');x[key+'.bad']=true;return;}
@@ -1464,72 +1755,10 @@ function xlProject(cols,cell,label,missing){
   return {file:label,st:s,warn:warn};
 }
 
-/* ---------- the Excel page ---------- */
-function xlUpload(files){
-  var list=Array.prototype.slice.call(files||[]);if(!list.length)return;
-  toast('Reading '+list.length+' workbook'+(list.length>1?'s':'')+'…');
-  Promise.all(list.map(function(f){
-    return f.arrayBuffer().then(window.XlsxLite.read).then(function(book){return xlParse(book,f.name);})
-      .catch(function(e){return [{file:f.name,error:(e&&e.message)||'Could not read this file.'}];});
-  })).then(function(res){
-    var rows=[].concat.apply([],res);
-    UPL=UPL.concat(rows);renderXl();fillPvSel();
-    var ok=rows.filter(function(u){return u.st;}).length;
-    toast(ok+' project'+(ok===1?'':'s')+' read'+(rows.length>ok?', '+(rows.length-ok)+' with problems':''));
-  });
-}
-function xlRow(u,i){
-  if(!u.st)return '<tr><td>'+esc(u.file)+'</td><td colspan="7"><span class="tag warn">Not read</span> '+esc(u.error)+'</td><td>'+actBtn('xl-remove',String(i),'Remove','del')+'</td></tr>';
-  var s=u.st,R=calc2(s),B=R.b;
-  var warn=u.warn.length?'<span class="sub2" style="color:var(--warn)">'+u.warn.slice(0,4).map(esc).join('<br>')+(u.warn.length>4?'<br>and '+(u.warn.length-4)+' more':'')+'</span>':'<span class="sub2" style="color:var(--ok)">All answers read</span>';
-  var acts=actBtn('xl-open',String(i),'Open')+actBtn('xl-print',String(i),'Print')+(u.submitted?'<span class="tag ok">Submitted</span>':actBtn('xl-submit',String(i),'Submit','ok'))+actBtn('xl-remove',String(i),'Remove','del');
-  return '<tr><td>'+esc(u.file)+'</td><td>'+esc(s.name)+'<span class="sub2">'+esc([s.q.to,s.q.prepared?'by '+s.q.prepared:'','FY '+s.reg.fy,KIND[s.reg.kind],R.headcount?R.headcount+' people':''].filter(Boolean).join(' · '))+'</span>'+warn+'</td>'+
-    '<td class="num">'+inr(R.oneTotal)+'</td><td class="num">'+inr(R.steady.total)+'</td><td class="num">'+inr(R.tco)+'</td><td class="num">'+inr(B.tco)+'</td>'+
-    '<td class="num">'+inr(R.val.yearly)+'</td><td class="num">'+years(R.val.payback)+'</td><td style="white-space:nowrap">'+acts+'</td></tr>';
-}
-function renderXl(){
-  var box=$('#xlbox');if(!box||!isAdmin())return;
-  var h='<h2 class="pt">Excel upload</h2><p class="lead">Give your team the template: one sheet, one row per project, no prices. They fill the project, a team head-count, the server size and up to three benefits. Upload the filled workbook here: the cost of every project is worked out at once with the current masters.</p>'+
-    '<div class="actions"><button type="button" class="btn" id="xlTpl">Download blank template</button>'+
-    '<label class="btn primary" for="xlFile" style="display:inline-flex;align-items:center">Upload filled workbooks</label>'+
-    '<input type="file" id="xlFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden></div>'+
-    '<p class="note">One workbook can hold many projects, and you can upload several workbooks at once. The drop-down lists come from the masters, so download a fresh template after changing them. The same sheet saved as CSV can also be loaded straight into SQL Server (database\\05_import_projects_csv.sql).</p>';
-  if(UPL.length){
-    h+='<h3 class="sub">Uploaded projects</h3><div class="tw"><table class="dual"><thead><tr><th>File and line</th><th>Project and checks</th><th class="num">One-time (CA)</th><th class="num">Per year (CA)</th><th class="num">Total cost (CA)</th><th class="num">Total benchmark</th><th class="num">Value / year</th><th class="num">Payback</th><th></th></tr></thead><tbody>'+
-      UPL.map(xlRow).join('')+'</tbody></table></div>'+
-      '<p class="note">Totals are over each project\'s years of ownership. Open a project to see the full breakdown, change anything (for example split the team into roles), or submit it from Registration.</p>'+
-      '<div class="actions"><button type="button" class="btn primary" id="xlSummary">Download cost summary (Excel)</button><button type="button" class="btn" id="xlSubmitAll">Submit all to the register</button><button type="button" class="btn" id="xlClear">Clear the list</button></div>';
-  }
-  box.innerHTML=h;
-}
-function xlSummary(){
-  var X=window.XlsxLite,st=X.style;
-  var head=['File and line','Project','Department / client','Prepared by','Financial year','Record as','Delivery model','Person-days','People','One-time CA ₹','One-time benchmark ₹','Yearly CA ₹','Yearly benchmark ₹','Years','Total cost CA ₹','Total benchmark ₹','Saving vs benchmark ₹','Value created per year ₹','One-time value ₹','Value over the years ₹','Return on cost %','Payback (years)','Checks'];
-  var rows=[head.map(function(h){return {v:h,s:st.head};})];
-  UPL.forEach(function(u){
-    if(!u.st)return;
-    var s=u.st,R=calc2(s),B=R.b,r=Math.round;
-    rows.push([u.file,s.name,s.q.to,s.q.prepared,s.reg.fy,KIND[s.reg.kind],s.model==='once'?'One-time setup':'Yearly model',r(R.pd),R.headcount,r(R.oneTotal),r(B.oneTotal),r(R.steady.total),r(B.steady.total),R.H,
-      r(R.tco),r(B.tco),r(B.tco-R.tco),r(R.val.yearly),r(R.val.once),r(R.val.total),R.val.roi==null?'':r(R.val.roi*100),R.val.payback==null?'':Math.round(R.val.payback*10)/10,u.warn.join(' ')]
-      .map(function(v,i){return {v:v,s:typeof v==='number'&&i>=9&&i!==13?st.calc:0};}));
-  });
-  download(X.write([{name:'Cost summary',rows:rows,freeze:1,cols:[28,30,22,18,10,16,16,11,8,15,15,15,15,7,15,15,15,15,15,15,10,10,60]}]),'cost-summary.xlsx');
-}
-async function xlSubmit(list){
-  if(DBSTATE!=='ready'){toast('The register is not available: '+DBERR);return;}
-  if(!ME.id){toast('Sign in with your Windows account to submit entries');return;}
-  var done=0,fail='';
-  for(var k=0;k<list.length;k++){
-    var u=UPL[list[k]];if(!u||!u.st||u.submitted)continue;
-    try{await submitEntry(u.st,calc2(u.st),'','');u.submitted=true;done++;}catch(e){fail=u.file+': '+(e.message||'could not submit');}
-  }
-  renderXl();loadRegister();
-  toast(fail||('Submitted '+done+' entr'+(done===1?'y':'ies')+' for verification'));
-}
-
 /* ================= click handling ================= */
-document.addEventListener('click',function(e){
+if(!LIB)document.addEventListener('click',function(e){
   var t=e.target;if(!t||!t.dataset)return;
+  if(t.closest){var stepBtn=t.closest('[data-step]');if(stepBtn)t=stepBtn;}   /* a click on the number inside a step button counts as a click on the button */
   var id=t.id;
   if(t.dataset.page){gotoPage(t.dataset.page);return;}
   if(t.dataset.step){
@@ -1554,10 +1783,17 @@ document.addEventListener('click',function(e){
   if(id==='cancelEdit'){editingId=null;editingWf='';S.reg.reply='';update();return;}
   if(id==='mSave'){saveMaster(MTAB);return;}
   if(id==='regCsv'){exportReg();return;}
-  if(id==='xlTpl'){try{download(xlTemplate(),'estimate-template.xlsx');toast('Template ready');}catch(x){toast('Could not make the template');}return;}
-  if(id==='xlSummary'){xlSummary();toast('Cost summary ready');return;}
-  if(id==='xlSubmitAll'){xlSubmit(UPL.map(function(u,i){return i;}));return;}
-  if(id==='xlClear'){UPL=[];if(PVID.indexOf('up:')===0){PVID='draft';PVSTATE=null;}renderXl();fillPvSel();return;}
+  if(id==='rcPreview'){rcPreview();renderAppr();return;}
+  if(id==='rcApply'){
+    if(t.dataset.armed){rcApply();}
+    else{t.dataset.armed='1';t.textContent='Tap again to recalculate';setTimeout(function(){if(t.isConnected){delete t.dataset.armed;t.textContent='Recalculate these '+((RC.plan||[]).filter(function(p){return p.changed;}).length)+' entries';}},3000);}
+    return;
+  }
+  if(id==='useMasters'){
+    if(t.dataset.armed){S=recalcState(S,false);S.dirty=true;buildWizard();update();toast('Rates and prices are now the current masters; your choices are kept');}
+    else{t.dataset.armed='1';t.textContent='Tap again to confirm';setTimeout(function(){if(t.isConnected){delete t.dataset.armed;t.textContent='Use the current masters';}},2500);}
+    return;
+  }
   if(id==='printBtn'){doPrint();return;}
   if(t.dataset.add==='team'){S.team.push({role:'',level:'Mid',people:1,days:'',alloc:100});S.dirty=true;$('#teamWrap').innerHTML=teamHTML();update();return;}
   if(t.dataset.add==='other'){S.other.push({name:'New item',cat:'lic',type:'once',cost:0,costB:0,qty:1});S.dirty=true;$('#otherWrap').innerHTML=otherHTML();update();return;}
@@ -1575,6 +1811,8 @@ document.addEventListener('click',function(e){
     else if(path==='lic.db')nu={id:uid(),name:'New database',price:0,priceB:0,min:0,support:0};
     else if(path==='lic.os')nu={id:uid(),name:'New operating system',price:0,priceB:0};
     else if(path==='val.cats')nu={id:uid(),name:'New benefit',unit:'INR',rate:1};
+    else if(path==='man.cap.years'){var cy=new Date(),c0=M.man.cap||{},yy=c0.calendar?cy.getFullYear():(cy.getMonth()>=3?cy.getFullYear():cy.getFullYear()-1);
+      nu={period:c0.calendar?'CY'+yy:'FY'+yy+'-'+String((yy+1)%100).padStart(2,'0'),employees:+c0.employees||0,extra:+c0.extraPeople||0};}
     else nu={id:uid(),name:'New item',cat:'lic',type:'once',cost:0,costB:0};
     lst.push(nu);MDIRTY[key]=true;renderMaster();return;
   }
@@ -1587,14 +1825,14 @@ document.addEventListener('click',function(e){
   if(act==='open'){APSEL=rid;apSig='';apAdj='';apNote='';apCharged='';renderDetail();var dt=$('#apdetail');if(dt)dt.scrollIntoView({block:'start'});}
   else if(act==='close'){APSEL=null;apSig='';renderDetail();}
   else if(act==='verify')verifyReg(rid);
+  else if(act==='recalc'){
+    if(t.dataset.armed)recalcEntry(rid);
+    else{t.dataset.armed='1';t.textContent='Tap again to confirm';setTimeout(function(){if(t.isConnected){delete t.dataset.armed;t.textContent='Recalculate with the current masters';}},2500);}
+  }
   else if(act==='sendback')sendBack(rid);
   else if(act==='edit')editEntry(rid);
   else if(act==='copy')copyEntry(rid);
   else if(act==='printit'){PVID=rid;var dd=findReg(rid);PVSTATE=dd&&dd.state?stateOf(dd):null;if(!PVSTATE)PVID='draft';gotoPage('print');}
-  else if(act==='xl-open'){var u=UPL[+rid];if(u&&u.st){S=clone(u.st);S.dirty=true;editingId=null;editingWf='';buildWizard();STEP='review';gotoPage('reg');toast('Loaded from Excel. Change anything, then submit.');}}
-  else if(act==='xl-print'){PVID='up:'+rid;PVSTATE=(UPL[+rid]||{}).st||null;if(!PVSTATE)PVID='draft';gotoPage('print');}
-  else if(act==='xl-submit')xlSubmit([+rid]);
-  else if(act==='xl-remove'){UPL.splice(+rid,1);if(PVID.indexOf('up:')===0){PVID='draft';PVSTATE=null;}renderXl();fillPvSel();}
   else if(act==='del'){
     if(t.dataset.armed){
       var d=findReg(rid);
@@ -1604,11 +1842,29 @@ document.addEventListener('click',function(e){
     }else{t.dataset.armed='1';t.textContent='Tap again';setTimeout(function(){if(t.isConnected){delete t.dataset.armed;t.textContent='Delete';}},2500);}
   }
 });
-document.addEventListener('input',function(e){
+if(!LIB)document.addEventListener('input',function(e){
   if(e.target.id==='adjVal')apAdj=e.target.value;
   else if(e.target.id==='apCharged')apCharged=e.target.value;
   else if(e.target.id==='apNote')apNote=e.target.value;
 });
+
+/* ================= library mode (report page) ================= */
+if(LIB){
+  window.CAEstimate={
+    /* the masters the server sends (labels such as benefit names come from them) */
+    loadMasters:function(doc){if(!doc)return;MKEYS.forEach(function(k){if(doc[k])mergeM(k,doc[k]);});},
+    /* the estimate behind a register entry, as the estimator opens it; null when the entry has no saved estimate */
+    stateOf:function(d){if(!d||!d.state)return null;var st=hydrate(d.state);if(d.costed===false)applyRates(st);return st;},
+    calc2:calc2,quoteHTML:quoteHTML,ensureQuote:ensureQuote,
+    /* upload page: the answers of api/estimator.ashx?action=init (masters, and whether this person is an admin, who gets the cost figures) */
+    session:function(init){init=init||{};window.CAEstimate.loadMasters(init.masters);applyMe(init.me);DBSTATE='ready';return ISADMIN;},
+    xl:{cols:xlCols,hint:function(c){return xlHint(c,newEstimate());},template:xlTemplate,parse:xlParse,headRows:2},
+    figuresOf:figuresOf,savedState:savedState,slug:slug,api:api,
+    fmt:{inr:inr,years:years,esc:esc,num:num,KIND:KIND},
+    draftKey:DSTORE
+  };
+  return;
+}
 
 /* ================= theme + start ================= */
 var THEME_KEY='ca-estimator.theme';

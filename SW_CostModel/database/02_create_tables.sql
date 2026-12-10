@@ -27,7 +27,13 @@
    the CSV with 04_import_legacy_register_csv.sql.
    ================================================================== */
 
-USE CentralAutomationEstimator;   -- change if you used another name in script 01
+USE CA_PROJ_COST_MODEL;   -- the database made in script 01 (if you used another name, change it here and in the check below)
+GO
+IF DB_NAME() <> N'CA_PROJ_COST_MODEL'
+BEGIN
+    RAISERROR('Not connected to CA_PROJ_COST_MODEL (the USE above failed): nothing was changed.', 16, 1);
+    SET NOEXEC ON;   -- skip the rest of the script
+END
 GO
 SET NOCOUNT ON;
 GO
@@ -116,6 +122,17 @@ CREATE TABLE dbo.SwSetting
 );
 GO
 
+/* 1f2. Team capacity: headcount by financial or calendar year (PeriodKey 'FY2026-27' or 'CY2026').
+        A year without a row uses the current headcount (setting cap.employees). See the Team capacity master. */
+IF OBJECT_ID('dbo.SwCapacityPeriod') IS NULL
+CREATE TABLE dbo.SwCapacityPeriod
+(
+    PeriodKey           VARCHAR(12)  NOT NULL CONSTRAINT PK_SwCapacityPeriod PRIMARY KEY,
+    Employees           INT          NOT NULL,
+    ExtraTimeEmployees  INT          NOT NULL CONSTRAINT DF_SwCapacityPeriod_Extra DEFAULT 0
+);
+GO
+
 /* 1g. Licences: database engines */
 IF OBJECT_ID('dbo.SwDbEngine') IS NULL
 CREATE TABLE dbo.SwDbEngine
@@ -184,18 +201,24 @@ GO
       Excel workbooks, and verify entries. Everyone else can register
       projects and value creation and follow their own entries, but sees
       no costs.
-        UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE UserLogin = N'DOMAIN\username';
+        UPDATE dbo.SwAppUser SET IsAdmin = 1 WHERE UserLogin = N'userid';
       DisplayName is what other people see in the approval log; change it freely.
    ------------------------------------------------------------------ */
 IF OBJECT_ID('dbo.SwAppUser') IS NULL
 CREATE TABLE dbo.SwAppUser
 (
-    UserLogin       NVARCHAR(200) NOT NULL CONSTRAINT PK_SwAppUser PRIMARY KEY,   -- DOMAIN\username
-    DisplayName     NVARCHAR(200) NOT NULL,
+    UserLogin       NVARCHAR(200) NOT NULL CONSTRAINT PK_SwAppUser PRIMARY KEY,   -- company user ID (LDAP sign-in), lower case
+    DisplayName     NVARCHAR(200) NOT NULL,                                       -- full name from the LDAP service
+    Email           NVARCHAR(200) NULL,
+    SapId           NVARCHAR(50)  NULL,
     IsAdmin         BIT           NOT NULL CONSTRAINT DF_SwAppUser_Admin DEFAULT 0,
     FirstSeenAt     DATETIME2(0)  NOT NULL CONSTRAINT DF_SwAppUser_First DEFAULT SYSUTCDATETIME(),
     LastSeenAt      DATETIME2(0)  NOT NULL CONSTRAINT DF_SwAppUser_Last  DEFAULT SYSUTCDATETIME()
 );
+GO
+/* Upgrade: name details from the LDAP sign-in (safe to run again) */
+IF COL_LENGTH('dbo.SwAppUser', 'Email') IS NULL ALTER TABLE dbo.SwAppUser ADD Email NVARCHAR(200) NULL;
+IF COL_LENGTH('dbo.SwAppUser', 'SapId') IS NULL ALTER TABLE dbo.SwAppUser ADD SapId NVARCHAR(50) NULL;
 GO
 /* Upgrade: the first IIS version called this column IsMasterEditor */
 IF COL_LENGTH('dbo.SwAppUser', 'IsAdmin') IS NULL AND COL_LENGTH('dbo.SwAppUser', 'IsMasterEditor') IS NOT NULL
@@ -245,11 +268,25 @@ CREATE TABLE dbo.SwProjectRegister
     VerifiedAt            DATETIME2(0)   NULL,
     CostedBy              NVARCHAR(200)  NULL,              -- admin whose rates priced the entry; NULL = not costed yet
     EstimateJson          NVARCHAR(MAX)  NULL,              -- full estimate with the rates it was made with
+    StartDate             DATE           NULL,              -- project start (dashboard date filter)
+    EndDate               DATE           NULL,              -- project end; NULL = still running or not known
+    SupportDaysYearly     DECIMAL(10,1)  NULL,              -- in-house support (AMC) person-days a year after go-live (team capacity)
+    SupportYears          INT            NULL,              -- years of ownership that support lasts
     CONSTRAINT CK_SwReg_Kind     CHECK (Kind IN ('new','amc','enh')),
     CONSTRAINT CK_SwReg_Model    CHECK (DeliveryModel IS NULL OR DeliveryModel IN ('once','yearly')),
     CONSTRAINT CK_SwReg_Status   CHECK (Status IN ('planned','progress','completed')),
     CONSTRAINT CK_SwReg_Workflow CHECK (Workflow IN ('pending','info','verified'))
 );
+GO
+/* Upgrade of a database made before project dates existed (safe to run again) */
+IF COL_LENGTH('dbo.SwProjectRegister', 'StartDate') IS NULL ALTER TABLE dbo.SwProjectRegister ADD StartDate DATE NULL;
+IF COL_LENGTH('dbo.SwProjectRegister', 'EndDate') IS NULL ALTER TABLE dbo.SwProjectRegister ADD EndDate DATE NULL;
+IF COL_LENGTH('dbo.SwProjectRegister', 'SupportDaysYearly') IS NULL ALTER TABLE dbo.SwProjectRegister ADD SupportDaysYearly DECIMAL(10,1) NULL;
+IF COL_LENGTH('dbo.SwProjectRegister', 'SupportYears') IS NULL ALTER TABLE dbo.SwProjectRegister ADD SupportYears INT NULL;
+GO
+/* The page filters the register by who submitted the entry */
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_SwProjectRegister_SubmittedBy' AND object_id = OBJECT_ID('dbo.SwProjectRegister'))
+    CREATE INDEX IX_SwProjectRegister_SubmittedBy ON dbo.SwProjectRegister (SubmittedBy) INCLUDE (Workflow);
 GO
 /* Upgrade: columns added after the first IIS version */
 IF COL_LENGTH('dbo.SwProjectRegister', 'CostedBy') IS NULL
@@ -267,7 +304,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_SwProjectRegister_Entr
     CREATE INDEX IX_SwProjectRegister_EntryKey ON dbo.SwProjectRegister (EntryKey);
 GO
 
-/* Approval history: submit, reply, info (sent back), verify */
+/* Approval history: submit, reply, info (sent back), verify, recalc (recalculated with the current masters) */
 IF OBJECT_ID('dbo.SwProjectLog') IS NULL
 CREATE TABLE dbo.SwProjectLog
 (
@@ -277,8 +314,15 @@ CREATE TABLE dbo.SwProjectLog
     ActionBy        NVARCHAR(200)  NULL,
     ActionAt        DATETIME2(0)   NOT NULL CONSTRAINT DF_SwProjectLog_At DEFAULT SYSUTCDATETIME(),
     Comment         NVARCHAR(2000) NULL,
-    CONSTRAINT CK_SwProjectLog_Action CHECK (Action IN ('submit','reply','info','verify'))
+    CONSTRAINT CK_SwProjectLog_Action CHECK (Action IN ('submit','reply','info','verify','recalc'))
 );
+GO
+/* Upgrade of a database made before "recalc" existed: widen the check (safe to run again; nothing happens when it is already wide enough) */
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_SwProjectLog_Action' AND parent_object_id = OBJECT_ID('dbo.SwProjectLog') AND definition NOT LIKE '%recalc%')
+BEGIN
+    ALTER TABLE dbo.SwProjectLog DROP CONSTRAINT CK_SwProjectLog_Action;
+    ALTER TABLE dbo.SwProjectLog ADD CONSTRAINT CK_SwProjectLog_Action CHECK (Action IN ('submit','reply','info','verify','recalc'));
+END
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_SwProjectLog_Register' AND object_id = OBJECT_ID('dbo.SwProjectLog'))
     CREATE INDEX IX_SwProjectLog_Register ON dbo.SwProjectLog (RegisterId, LogId);
@@ -329,3 +373,4 @@ GO
    SELECT * FROM dbo.vw_SwYearlySummary ORDER BY FinYear DESC;
    SELECT RegisterId, ProjectName, FinYear, Kind, Workflow, ValueINR FROM dbo.SwProjectRegister ORDER BY UpdatedAt DESC;
 */
+SET NOEXEC OFF;
