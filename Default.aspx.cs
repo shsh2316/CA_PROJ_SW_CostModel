@@ -43,7 +43,9 @@ public partial class LoginPage : Page
                 return;
             }
             string user = (Request.Form["user"] ?? "").Trim(), password = Request.Form["password"] ?? "";
-            string login = LoginModule.CleanLogin(user);
+            // "DOMAIN\user" is how many people type a Windows sign-in: the service wants the user ID alone
+            int slash = user.LastIndexOf('\\');
+            string login = LoginModule.CleanLogin(slash >= 0 ? user.Substring(slash + 1) : user);
             UserValue = user.Length > 100 ? user.Substring(0, 100) : user;
             if (login == null || password.Length == 0)
             {

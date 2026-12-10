@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const BASE = 'http://localhost:8791/SW_CostModel/web/';
 const st = JSON.stringify({ name: 'Conveyor tracking app', reg: { fy: '2026-27', kind: 'new' } });
 const mk = (id, name, wf, at) => ({ _id: id, name, fy: '2026-27', kind: 'new', wf, by: 'usr', at, personDays: 120, valueYearly: 50000, state: st, costed: false, log: [] });
-const mine = [Object.assign(mk('e1','Conveyor tracking app','info','2026-11-20T10:00:00Z'),{log:[{t:'info',by:'CA Admin',text:'Please add the department'}]}), mk('e2','Shift report automation','pending','2026-12-02T10:00:00Z'), Object.assign(mk('e3','Energy dashboard','verified','2026-10-01T10:00:00Z'),{verifiedBy:'CA Admin',verifiedAt:'2026-10-15T10:00:00Z'})];
+const mine = [Object.assign(mk('e1','Conveyor tracking app','info','2026-11-20T10:00:00Z'),{log:[{t:'info',by:'adm',text:'Please add the department'}]}), mk('e2','Shift report automation','pending','2026-12-02T10:00:00Z'), Object.assign(mk('e3','Energy dashboard','verified','2026-10-01T10:00:00Z'),{verifiedBy:'adm',verifiedAt:'2026-10-15T10:00:00Z'})];
 (async () => {
   const b = await chromium.launch();
   const p = await (await b.newContext({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 2 })).newPage();
@@ -11,8 +11,8 @@ const mine = [Object.assign(mk('e1','Conveyor tracking app','info','2026-11-20T1
   await p.route('**/api/estimator.ashx*', r => {
     const a = new URL(r.request().url()).searchParams.get('action'); const j = o => r.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
     if (a === 'capacity') return j({ on: false, periods: [] });
-    if (a === 'projects') return j({ projects: mine, names: { usr: 'You', adm: 'CA Admin' }, sig: 's' });
-    return j({ me: { id: 'usr', name: 'You', isAdmin: false, selfVerify: false }, masters: {}, register: { projects: mine, names: { usr: 'You', adm: 'CA Admin' }, sig: 's' } });
+    if (a === 'projects') return j({ projects: mine, names: { usr: { name: 'You' }, adm: { name: 'Admin' } }, sig: 's' });
+    return j({ me: { id: 'usr', name: 'You', isAdmin: false, selfVerify: false }, masters: {}, register: { projects: mine, names: { usr: { name: 'You' }, adm: { name: 'Admin' } }, sig: 's' } });
   });
   await p.goto(BASE + 'project_registry.html'); await p.waitForTimeout(1500);
   await p.locator('#mineHost table').screenshot({ path: (process.argv[2]||__dirname) + '/mine.png' });

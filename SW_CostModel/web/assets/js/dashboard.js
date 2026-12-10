@@ -38,7 +38,8 @@ function money(n){n=+n||0;var a=Math.abs(n);return (n<0?'-':'')+'₹'+(a>=1e7?(a
 function short(n){n=+n||0;var a=Math.abs(n);return a>=1e7?(n/1e7).toFixed(1)+' Cr':(a>=1e5?(n/1e5).toFixed(1)+' L':num(n));}
 function fte(pd){return pd*HOURS_PER_DAY/HOURS_PER_FTE;}
 function pct(a,b){return b>0?Math.round((1-a/b)*100):0;}
-function iso(d){return d.toISOString().slice(0,10);}
+/* the date as the person's calendar shows it (toISOString would give yesterday before 05:30 in India) */
+function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function fmtDate(s){if(!s)return '';var d=new Date(s+'T00:00:00Z');return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'});}
 function say(text){var el=$('#dMsg');el.hidden=!text;el.textContent=text||'';}
 
@@ -772,7 +773,7 @@ document.addEventListener('click',function(e){
   if(t.dataset.preset){
     var now=new Date(),y=now.getUTCMonth()>=3?now.getUTCFullYear():now.getUTCFullYear()-1;
     if(t.dataset.preset==='fy'){F.from=y+'-04-01';F.to=(y+1)+'-03-31';}
-    else if(t.dataset.preset==='12m'){var a=new Date(now);a.setUTCFullYear(a.getUTCFullYear()-1);F.from=iso(a);F.to=iso(now);}
+    else if(t.dataset.preset==='12m'){var a=new Date(now);a.setFullYear(a.getFullYear()-1);F.from=iso(a);F.to=iso(now);}
     else{F.from='';F.to='';}
     changed();return;
   }

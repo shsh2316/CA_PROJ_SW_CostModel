@@ -156,7 +156,7 @@ public partial class ProjectReportPage : Page
             return;
         }
 
-        List<Col> cols = Visible(true);
+        List<Col> cols = VisibleCols(true);
         // class "rep" and the data-label on every cell are for the responsive layout (assets/css/estimator.css, "report list"): sideways scroll with a sticky first column on tablets, one card per project on phones
         sb.Append("<div class=\"tw tall\"><table class=\"rep\"><thead><tr>");
         foreach (Col c in cols)
@@ -242,7 +242,7 @@ public partial class ProjectReportPage : Page
         sb.Append("<button type=\"button\" class=\"btn primary\" data-pdf=\"" + H(id) + "\">Download PDF</button></div>");
 
         sb.Append("<div class=\"tw\"><table class=\"kv\"><tbody>");
-        foreach (Col c in Visible(false))
+        foreach (Col c in VisibleCols(false))
         {
             string text = Display(c, r[c.Name]);
             if (text.Length == 0) continue;
@@ -276,7 +276,7 @@ public partial class ProjectReportPage : Page
     DataTable Query(string id)
     {
         var names = new List<string> { "RegisterId" };
-        foreach (Col c in Visible(false)) names.Add(c.Name);
+        foreach (Col c in VisibleCols(false)) names.Add(c.Name);
 
         var where = new List<string>();
         if (id != null) where.Add("RegisterId = " + Db.Quote(id));
@@ -305,7 +305,7 @@ public partial class ProjectReportPage : Page
     }
 
     /// <summary>Columns this person may see. Cost columns are left out for non-admins, so they are never even read.</summary>
-    List<Col> Visible(bool listOnly)
+    List<Col> VisibleCols(bool listOnly)
     {
         var list = new List<Col>();
         foreach (Col c in Cols)
@@ -322,7 +322,7 @@ public partial class ProjectReportPage : Page
     void SendCsv(DataTable rows, string baseName)
     {
         var sb = new StringBuilder();
-        List<Col> cols = Visible(false);
+        List<Col> cols = VisibleCols(false);
         var head = new List<string>();
         foreach (Col c in cols) head.Add(CsvCell(c.Header));
         sb.Append(String.Join(",", head.ToArray())).Append("\r\n");

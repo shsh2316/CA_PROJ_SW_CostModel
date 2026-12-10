@@ -1436,7 +1436,7 @@ function renderMine(){
   if(!ME.id)return h+'<p class="empty">Sign in to see your entries.</p>';
   h+='<p class="note" style="margin:0 0 6px">Entries you have submitted: open one to see it, or edit it until an admin verifies it. To register a new project, use the steps below.</p>';
   var back=regDocs.filter(function(d){return wfOf(d)==='info';}).length;
-  if(back)h+='<p class="alert warn"><b>'+back+' of your entr'+(back===1?'y needs':'ies need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
+  if(back)h+='<p class="alert warn"><b>'+back+' of your entries '+(back===1?'needs':'need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
   if(!regDocs.length)return h+'<p class="empty">Nothing submitted yet. Register your first project with the steps below.</p>';
   var vy=0,vo=0;regDocs.forEach(function(d){vy+=(+d.valueYearly||0);vo+=(+d.valueOnce||0);});
   h+='<div class="chips"><div class="chip"><b>'+regDocs.length+'</b><span>Entries</span></div><div class="chip"><b>'+short(vy)+'</b><span>Value created per year</span></div><div class="chip"><b>'+short(vo)+'</b><span>One-time value</span></div></div>';
@@ -1464,7 +1464,7 @@ function renderAppr(){
     if(isAdmin())h+=capPanel();
     var back=ME.id?regDocs.filter(function(d){return wfOf(d)==='info'&&isMe(d.by);}).length:0;
     var wait=ME.id?regDocs.filter(function(d){return wfOf(d)==='pending'&&!isMe(d.by);}).length:0;
-    if(back)h+='<p class="alert warn"><b>'+back+' of your entr'+(back===1?'y needs':'ies need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
+    if(back)h+='<p class="alert warn"><b>'+back+' of your entries '+(back===1?'needs':'need')+' more information.</b> Open the entry and tap Edit, fix it, then submit again.</p>';
     if(wait)h+='<p class="alert"><b>'+wait+' entr'+(wait===1?'y is':'ies are')+' waiting for verification.</b></p>';
     var inFY=function(d){return regFY==='all'||d.fy===regFY;};
     var vrows=ver.filter(inFY),open=regDocs.filter(function(d){return inFY(d)&&wfOf(d)!=='verified';});
